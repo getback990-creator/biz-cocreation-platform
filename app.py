@@ -1,1417 +1,915 @@
-"""
-ビジネス共創プラットフォーム - Phase 1 プロトタイプ
-事業計画シミュレーター + AIアドバイザー + 専門家マッチング + コミュニティ
-"""
-
 import streamlit as st
 import pandas as pd
 import numpy as np
-import plotly.graph_objects as go
-import plotly.express as px
-from io import BytesIO
+import altair as alt
+import io
 
-# ============================================================
+# ─────────────────────────────────────────────
 # PAGE CONFIG
-# ============================================================
+# ─────────────────────────────────────────────
 st.set_page_config(
-    page_title="BizPlan - ビジネス共創プラットフォーム",
-    page_icon="📊",
+    page_title="Biz Maker — ビジネス共創プラットフォーム",
     layout="wide",
+    page_icon="🚀",
     initial_sidebar_state="collapsed",
 )
 
-# ============================================================
-# CUSTOM CSS
-# ============================================================
+# ─────────────────────────────────────────────
+# GLOBAL CSS
+# ─────────────────────────────────────────────
 st.markdown("""
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;700;900&display=swap');
+  /* ── フォント・ベース ── */
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+  html, body, [class*="css"] { font-family: 'Inter', sans-serif; }
 
-/* Global */
-.stApp {
-    font-family: 'Noto Sans JP', sans-serif;
-}
-[data-testid="stHeader"] {
-    background: transparent;
-}
-[data-testid="stSidebar"] {
-    background-color: #111827;
-}
+  /* ── ヘッダーを非表示 ── */
+  #MainMenu, header, footer { visibility: hidden; }
 
-/* Hide default menu */
-#MainMenu {visibility: hidden;}
-footer {visibility: hidden;}
+  /* ── ページ余白 ── */
+  .main .block-container { padding: 1.2rem 2rem 2rem; }
 
-/* Hero header */
-.hero-header {
-    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-    border-radius: 16px;
-    padding: 28px 36px;
-    margin-bottom: 24px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-}
-.hero-title {
-    font-size: 28px;
-    font-weight: 900;
-    color: #ffffff;
-    margin: 0;
-    letter-spacing: -0.5px;
-}
-.hero-subtitle {
-    font-size: 14px;
-    color: rgba(255,255,255,0.8);
-    margin-top: 4px;
-}
+  /* ── ナビバー ── */
+  .top-nav {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0.6rem 0; margin-bottom: 1rem;
+    border-bottom: 2px solid #E8ECF0;
+  }
+  .top-nav .logo { font-size: 2.0rem; font-weight: 700; color: #1A1A2E; letter-spacing: -0.5px; }
+  .top-nav .logo span { color: #2196F3; }
+  .top-nav .tagline { font-size: 0.85rem; color: #8A94A6; margin-top: 2px; }
+  .nav-badge {
+    background: #FFF3CD; color: #856404; border-radius: 20px;
+    padding: 2px 10px; font-size: 0.7rem; font-weight: 600; border: 1px solid #FFECB5;
+  }
 
-/* Step indicator */
-.step-container {
-    display: flex;
-    justify-content: center;
-    gap: 8px;
-    margin: 20px 0;
-}
-.step-item {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 20px;
-    border-radius: 50px;
-    font-size: 14px;
-    font-weight: 500;
-    transition: all 0.3s;
-}
-.step-active {
-    background: linear-gradient(135deg, #667eea, #764ba2);
-    color: white;
-    box-shadow: 0 4px 15px rgba(102,126,234,0.4);
-}
-.step-done {
-    background: rgba(16,185,129,0.15);
-    color: #10b981;
-    border: 1px solid rgba(16,185,129,0.3);
-}
-.step-pending {
-    background: rgba(148,163,184,0.1);
-    color: #94a3b8;
-    border: 1px solid rgba(148,163,184,0.2);
-}
-.step-connector {
-    width: 40px;
-    height: 2px;
-    background: #2d3748;
-    align-self: center;
-}
+  /* ── KPIカード ── */
+  .kpi-grid { display: flex; gap: 12px; flex-wrap: wrap; margin: 1rem 0; }
+  .kpi-card {
+    flex: 1; min-width: 140px;
+    background: #FFFFFF; border: 1px solid #E8ECF0; border-radius: 12px;
+    padding: 14px 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.04);
+  }
+  .kpi-card .label { font-size: 0.72rem; color: #8A94A6; font-weight: 500; text-transform: uppercase; letter-spacing: 0.5px; }
+  .kpi-card .value { font-size: 1.35rem; font-weight: 700; color: #1A1A2E; margin: 4px 0 2px; line-height: 1.2; }
+  .kpi-card .delta { font-size: 0.75rem; }
+  .kpi-card .delta.up { color: #16A34A; }
+  .kpi-card .delta.down { color: #DC2626; }
+  .kpi-card .delta.neutral { color: #8A94A6; }
+  .kpi-card.accent { border-left: 4px solid #2196F3; }
+  .kpi-card.success { border-left: 4px solid #16A34A; }
+  .kpi-card.danger { border-left: 4px solid #DC2626; }
+  .kpi-card.warn { border-left: 4px solid #F59E0B; }
 
-/* KPI Cards */
-.kpi-grid {
-    display: grid;
-    grid-template-columns: repeat(4, 1fr);
-    gap: 16px;
-    margin: 20px 0;
-}
-.kpi-card {
-    background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
-    border-radius: 12px;
-    padding: 20px;
-    border: 1px solid #2d3748;
-    transition: transform 0.2s, box-shadow 0.2s;
-}
-.kpi-card:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 8px 25px rgba(0,0,0,0.3);
-}
-.kpi-positive { border-left: 4px solid #10b981; }
-.kpi-negative { border-left: 4px solid #ef4444; }
-.kpi-warning { border-left: 4px solid #f59e0b; }
-.kpi-neutral { border-left: 4px solid #667eea; }
-.kpi-icon { font-size: 24px; margin-bottom: 8px; }
-.kpi-value {
-    font-size: 24px;
-    font-weight: 700;
-    color: #f1f5f9;
-    margin-bottom: 4px;
-}
-.kpi-title {
-    font-size: 12px;
-    color: #94a3b8;
-    text-transform: uppercase;
-    letter-spacing: 0.5px;
-}
+  /* ── セクションタイトル ── */
+  .section-title {
+    font-size: 0.85rem; font-weight: 600; color: #4B5563;
+    text-transform: uppercase; letter-spacing: 0.8px; margin: 1.4rem 0 0.6rem;
+    padding-bottom: 6px; border-bottom: 1px solid #F0F2F5;
+  }
 
-/* Consultant card */
-.consultant-card {
-    background: linear-gradient(135deg, #1a1a2e, #16213e);
-    border-radius: 16px;
-    padding: 24px;
-    border: 1px solid #2d3748;
-    margin-bottom: 16px;
-    transition: transform 0.2s;
-}
-.consultant-card:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 8px 25px rgba(0,0,0,0.3);
-}
-.consultant-name {
-    font-size: 20px;
-    font-weight: 700;
-    color: #f1f5f9;
-}
-.consultant-specialty {
-    font-size: 13px;
-    color: #667eea;
-    margin-top: 2px;
-}
-.consultant-bio {
-    font-size: 14px;
-    color: #94a3b8;
-    margin-top: 8px;
-    line-height: 1.6;
-}
-.tag {
-    display: inline-block;
-    background: rgba(102,126,234,0.15);
-    color: #667eea;
-    padding: 4px 12px;
-    border-radius: 50px;
-    font-size: 12px;
-    margin: 4px 4px 4px 0;
-}
-.rating-stars {
-    color: #f59e0b;
-    font-size: 16px;
-}
-.price-tag {
-    font-size: 18px;
-    font-weight: 700;
-    color: #10b981;
-}
+  /* ── 改善提案カード ── */
+  .advice-card {
+    background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px;
+    padding: 14px 16px; margin: 6px 0;
+  }
+  .advice-card .advice-title { font-size: 0.8rem; font-weight: 600; color: #475569; margin-bottom: 4px; }
+  .advice-card .advice-value { font-size: 1.05rem; font-weight: 700; color: #1A1A2E; }
+  .advice-card .advice-desc { font-size: 0.75rem; color: #94A3B8; margin-top: 3px; }
 
-/* Community post */
-.post-card {
-    background: linear-gradient(135deg, #1a1a2e, #16213e);
-    border-radius: 16px;
-    padding: 24px;
-    border: 1px solid #2d3748;
-    margin-bottom: 16px;
-}
-.post-header {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-    margin-bottom: 12px;
-}
-.post-avatar {
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
-    background: linear-gradient(135deg, #667eea, #764ba2);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    font-size: 20px;
-    color: white;
-}
-.post-author {
-    font-weight: 600;
-    color: #f1f5f9;
-    font-size: 15px;
-}
-.post-meta {
-    font-size: 12px;
-    color: #64748b;
-}
-.post-content {
-    font-size: 15px;
-    color: #cbd5e1;
-    line-height: 1.7;
-    margin-bottom: 16px;
-}
-.post-actions {
-    display: flex;
-    gap: 24px;
-}
-.post-action {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    color: #64748b;
-    font-size: 13px;
-    cursor: pointer;
-    transition: color 0.2s;
-}
+  /* ── ステップバー ── */
+  .step-bar { display: flex; gap: 0; margin: 0.8rem 0 1.2rem; }
+  .step-item { flex: 1; text-align: center; padding: 8px 4px; font-size: 0.72rem; font-weight: 500;
+    border-bottom: 3px solid #E8ECF0; color: #9CA3AF; }
+  .step-item.active { border-bottom: 3px solid #2196F3; color: #2196F3; font-weight: 600; }
+  .step-item.done { border-bottom: 3px solid #16A34A; color: #16A34A; }
 
-/* AI Chat */
-.chat-bubble {
-    background: linear-gradient(135deg, #1e293b, #1a1a2e);
-    border-radius: 16px;
-    padding: 20px 24px;
-    margin-bottom: 16px;
-    border: 1px solid #2d3748;
-    line-height: 1.7;
-    color: #cbd5e1;
-    font-size: 15px;
-}
-.chat-bubble-ai {
-    border-left: 4px solid #667eea;
-}
-.chat-label {
-    font-size: 12px;
-    font-weight: 700;
-    color: #667eea;
-    margin-bottom: 8px;
-    text-transform: uppercase;
-    letter-spacing: 1px;
-}
+  /* ── AIチャット ── */
+  .ai-bubble {
+    background: linear-gradient(135deg, #667EEA, #764BA2);
+    color: #fff; border-radius: 0 14px 14px 14px;
+    padding: 14px 18px; margin: 8px 0 8px 8px;
+    font-size: 0.88rem; line-height: 1.65;
+    box-shadow: 0 2px 8px rgba(102,126,234,0.3);
+    max-width: 85%;
+  }
+  .ai-label { font-size: 0.7rem; font-weight: 700; opacity: 0.8; margin-bottom: 6px; letter-spacing: 0.5px; }
+  .user-bubble {
+    background: #F1F5F9; color: #1E293B; border-radius: 14px 0 14px 14px;
+    padding: 12px 16px; margin: 8px 8px 8px auto; font-size: 0.87rem;
+    max-width: 75%; text-align: right; float: right; clear: both;
+  }
+  .chat-wrap { overflow: hidden; }
 
-/* Phase 2 modal */
-.phase2-modal {
-    background: linear-gradient(135deg, #1a1a2e, #16213e);
-    border: 2px dashed #667eea;
-    border-radius: 16px;
-    padding: 40px;
-    text-align: center;
-    margin: 20px 0;
-}
-.phase2-modal h3 {
-    color: #667eea;
-    margin-bottom: 8px;
-}
-.phase2-modal p {
-    color: #94a3b8;
-    font-size: 14px;
-}
+  /* ── コンサルカード ── */
+  .consultant-card {
+    background: #FFFFFF; border: 1px solid #E8ECF0; border-radius: 14px;
+    padding: 20px; margin: 10px 0; transition: all 0.2s;
+    box-shadow: 0 1px 4px rgba(0,0,0,0.04);
+  }
+  .consultant-card:hover { box-shadow: 0 6px 20px rgba(0,0,0,0.09); border-color: #CBD5E1; }
+  .cons-name { font-size: 1.0rem; font-weight: 700; color: #1A1A2E; }
+  .cons-field { font-size: 0.75rem; color: #2196F3; font-weight: 600; background: #EFF6FF; padding: 2px 8px; border-radius: 20px; }
+  .cons-desc { font-size: 0.82rem; color: #64748B; margin: 8px 0; line-height: 1.5; }
+  .cons-meta { font-size: 0.78rem; color: #94A3B8; }
+  .cons-badge { background: #ECFDF5; color: #16A34A; border-radius: 20px; padding: 2px 10px;
+    font-size: 0.72rem; font-weight: 600; border: 1px solid #BBF7D0; display: inline-block; margin: 4px 0; }
 
-/* Tabs */
-.stTabs [data-baseweb="tab-list"] {
-    gap: 8px;
-    background: #111827;
-    border-radius: 12px;
-    padding: 6px;
-}
-.stTabs [data-baseweb="tab"] {
-    border-radius: 8px;
-    padding: 12px 24px;
-    font-weight: 600;
-}
-.stTabs [aria-selected="true"] {
-    background: linear-gradient(135deg, #667eea, #764ba2);
-}
+  /* ── SNS投稿カード ── */
+  .post-card {
+    background: #FFFFFF; border: 1px solid #E8ECF0; border-radius: 12px;
+    padding: 16px; margin: 10px 0;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  }
+  .post-header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .post-avatar { width: 36px; height: 36px; border-radius: 50%; background: linear-gradient(135deg, #667EEA, #764BA2);
+    display: flex; align-items: center; justify-content: center; color: white; font-size: 0.85rem; font-weight: 700; }
+  .post-meta .name { font-weight: 600; font-size: 0.88rem; color: #1A1A2E; }
+  .post-meta .sub { font-size: 0.72rem; color: #94A3B8; }
+  .post-content { font-size: 0.85rem; color: #374151; line-height: 1.65; }
+  .post-actions { display: flex; gap: 20px; margin-top: 12px; padding-top: 10px; border-top: 1px solid #F1F5F9; }
+  .post-action { font-size: 0.78rem; color: #9CA3AF; cursor: pointer; font-weight: 500; }
+  .tag { background: #EFF6FF; color: #3B82F6; border-radius: 4px; padding: 1px 6px;
+    font-size: 0.7rem; font-weight: 600; display: inline-block; margin: 2px; }
 
-/* Improvement card */
-.improvement-card {
-    background: linear-gradient(135deg, #1a1a2e, #16213e);
-    border-radius: 12px;
-    padding: 16px;
-    border: 1px solid #2d3748;
-    text-align: center;
-}
-.improvement-icon { font-size: 28px; margin-bottom: 8px; }
-.improvement-title { font-size: 14px; font-weight: 600; color: #f1f5f9; margin-bottom: 4px; }
-.improvement-value { font-size: 13px; color: #10b981; }
+  /* ── Coming Soonバッジ ── */
+  .cs-banner {
+    background: linear-gradient(90deg, #FFF7ED, #FFF3CD);
+    border: 1px solid #FED7AA; border-radius: 10px;
+    padding: 10px 16px; margin-bottom: 16px;
+    font-size: 0.82rem; color: #92400E; font-weight: 500;
+  }
 
-/* FAQ card */
-.faq-card {
-    background: rgba(102,126,234,0.08);
-    border: 1px solid rgba(102,126,234,0.2);
-    border-radius: 12px;
-    padding: 16px 20px;
-    cursor: pointer;
-    transition: background 0.2s;
-    margin-bottom: 8px;
-    color: #cbd5e1;
-    font-size: 14px;
-}
+  /* ── エクスポートボタンエリア ── */
+  .export-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 0.5rem; }
 
-/* Responsive */
-@media (max-width: 768px) {
-    .kpi-grid { grid-template-columns: repeat(2, 1fr); }
-    .hero-header { padding: 20px; }
-    .hero-title { font-size: 22px; }
-    .step-container { flex-wrap: wrap; }
-    .step-connector { display: none; }
-}
+  /* ── Metric override ── */
+  div[data-testid="stMetric"] {
+    background: #F8FAFC; border-radius: 10px; padding: 12px 14px;
+    border: 1px solid #E8ECF0; box-shadow: none;
+  }
+
+  /* ── Button styling ── */
+  div[data-testid="stButton"] > button {
+    border-radius: 8px; font-weight: 500; font-size: 0.85rem;
+    padding: 6px 14px; transition: all 0.2s;
+  }
 </style>
 """, unsafe_allow_html=True)
 
-# ============================================================
-# CONSTANTS & TEMPLATES
-# ============================================================
-COLORS = {
-    'primary': '#667eea',
-    'secondary': '#764ba2',
-    'success': '#10b981',
-    'warning': '#f59e0b',
-    'danger': '#ef4444',
-    'blue': '#3b82f6',
-    'purple': '#8b5cf6',
-    'cyan': '#06b6d4',
-    'pink': '#ec4899',
-}
-
-PLOTLY_LAYOUT = dict(
-    template="plotly_dark",
-    paper_bgcolor='rgba(0,0,0,0)',
-    plot_bgcolor='rgba(0,0,0,0)',
-    font=dict(family="Noto Sans JP, sans-serif", color="#e2e8f0"),
-    margin=dict(l=40, r=40, t=40, b=40),
-    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
-)
-
+# ─────────────────────────────────────────────
+# 業種テンプレート
+# ─────────────────────────────────────────────
 INDUSTRY_TEMPLATES = {
+    "カスタム": {
+        "unit_price": 5000, "ad_budget": 1_000_000, "cpa": 2000,
+        "organic_start": 50, "organic_growth": 5.0, "churn_rate": 5.0,
+        "vc_cogs": 1000, "vc_shipping": 600, "vc_server": 50,
+        "vc_payment_rate": 3.6, "vc_platform_fee": 0.0,
+        "fc_salary": 2_500_000, "fc_insurance": 400_000, "fc_outsourcing": 300_000,
+        "fc_rent": 150_000, "fc_system": 50_000, "fc_misc": 100_000,
+        "seasonal": [1.0]*12,
+    },
     "SaaS / サブスク": {
-        "unit_price": 5000, "ad_budget": 500000, "cpa": 3000,
-        "organic_base": 30, "organic_growth": 8.0, "churn_rate": 3.0,
-        "cogs": 0, "shipping": 0, "server_cost": 200,
-        "payment_rate": 3.6, "mall_rate": 0.0,
-        "salary": 2000000, "insurance": 320000, "outsource": 500000,
-        "rent": 100000, "system_fee": 80000, "other_fixed": 100000,
-        "initial_investment": 3000000, "initial_cash": 10000000,
-        "seasonal": [1.0, 0.95, 1.05, 1.0, 1.0, 0.95, 0.95, 0.95, 1.05, 1.05, 1.1, 1.1],
+        "unit_price": 9800, "ad_budget": 800_000, "cpa": 8000,
+        "organic_start": 30, "organic_growth": 8.0, "churn_rate": 3.0,
+        "vc_cogs": 0, "vc_shipping": 0, "vc_server": 200,
+        "vc_payment_rate": 3.6, "vc_platform_fee": 0.0,
+        "fc_salary": 3_000_000, "fc_insurance": 450_000, "fc_outsourcing": 500_000,
+        "fc_rent": 100_000, "fc_system": 150_000, "fc_misc": 100_000,
+        "seasonal": [1.0,1.0,1.05,1.0,1.0,1.0,0.95,0.95,1.05,1.05,1.0,0.95],
     },
     "EC / 通販": {
-        "unit_price": 5000, "ad_budget": 1000000, "cpa": 2000,
-        "organic_base": 50, "organic_growth": 5.0, "churn_rate": 5.0,
-        "cogs": 1000, "shipping": 600, "server_cost": 50,
-        "payment_rate": 3.6, "mall_rate": 0.0,
-        "salary": 2500000, "insurance": 400000, "outsource": 300000,
-        "rent": 150000, "system_fee": 50000, "other_fixed": 100000,
-        "initial_investment": 5000000, "initial_cash": 10000000,
-        "seasonal": [0.8, 0.7, 0.9, 0.85, 0.85, 0.9, 1.0, 0.9, 0.95, 1.0, 1.2, 1.5],
+        "unit_price": 4500, "ad_budget": 1_500_000, "cpa": 2500,
+        "organic_start": 100, "organic_growth": 3.0, "churn_rate": 15.0,
+        "vc_cogs": 1800, "vc_shipping": 800, "vc_server": 30,
+        "vc_payment_rate": 3.6, "vc_platform_fee": 8.0,
+        "fc_salary": 2_000_000, "fc_insurance": 300_000, "fc_outsourcing": 200_000,
+        "fc_rent": 200_000, "fc_system": 80_000, "fc_misc": 120_000,
+        "seasonal": [0.8,0.8,1.0,0.9,0.9,1.0,1.1,0.9,0.9,1.0,1.2,1.5],
     },
     "飲食店": {
-        "unit_price": 1500, "ad_budget": 200000, "cpa": 500,
-        "organic_base": 100, "organic_growth": 3.0, "churn_rate": 10.0,
-        "cogs": 525, "shipping": 0, "server_cost": 0,
-        "payment_rate": 3.6, "mall_rate": 0.0,
-        "salary": 1500000, "insurance": 240000, "outsource": 0,
-        "rent": 300000, "system_fee": 30000, "other_fixed": 150000,
-        "initial_investment": 10000000, "initial_cash": 5000000,
-        "seasonal": [1.1, 0.85, 0.95, 1.0, 1.0, 0.9, 1.0, 0.85, 0.95, 1.0, 1.05, 1.3],
+        "unit_price": 1200, "ad_budget": 300_000, "cpa": 500,
+        "organic_start": 200, "organic_growth": 2.0, "churn_rate": 25.0,
+        "vc_cogs": 400, "vc_shipping": 0, "vc_server": 0,
+        "vc_payment_rate": 3.6, "vc_platform_fee": 0.0,
+        "fc_salary": 1_800_000, "fc_insurance": 270_000, "fc_outsourcing": 50_000,
+        "fc_rent": 300_000, "fc_system": 30_000, "fc_misc": 150_000,
+        "seasonal": [0.8,0.85,1.0,1.0,1.0,0.9,0.95,0.85,0.95,1.0,1.1,1.5],
     },
     "コンサルティング": {
-        "unit_price": 300000, "ad_budget": 300000, "cpa": 50000,
-        "organic_base": 3, "organic_growth": 5.0, "churn_rate": 5.0,
-        "cogs": 0, "shipping": 0, "server_cost": 0,
-        "payment_rate": 0.0, "mall_rate": 0.0,
-        "salary": 3000000, "insurance": 480000, "outsource": 200000,
-        "rent": 200000, "system_fee": 50000, "other_fixed": 100000,
-        "initial_investment": 2000000, "initial_cash": 8000000,
-        "seasonal": [1.2, 1.1, 1.3, 0.9, 0.85, 0.9, 1.0, 0.8, 1.1, 1.1, 1.0, 0.9],
+        "unit_price": 300_000, "ad_budget": 500_000, "cpa": 50_000,
+        "organic_start": 5, "organic_growth": 5.0, "churn_rate": 8.0,
+        "vc_cogs": 0, "vc_shipping": 0, "vc_server": 0,
+        "vc_payment_rate": 3.6, "vc_platform_fee": 0.0,
+        "fc_salary": 3_500_000, "fc_insurance": 525_000, "fc_outsourcing": 200_000,
+        "fc_rent": 200_000, "fc_system": 50_000, "fc_misc": 100_000,
+        "seasonal": [0.7,0.8,1.2,1.1,1.0,1.0,0.9,0.7,1.0,1.1,1.1,1.2],
     },
     "ハードウェア": {
-        "unit_price": 30000, "ad_budget": 500000, "cpa": 5000,
-        "organic_base": 20, "organic_growth": 3.0, "churn_rate": 0.0,
-        "cogs": 12000, "shipping": 1000, "server_cost": 0,
-        "payment_rate": 3.6, "mall_rate": 0.0,
-        "salary": 3000000, "insurance": 480000, "outsource": 500000,
-        "rent": 200000, "system_fee": 50000, "other_fixed": 200000,
-        "initial_investment": 15000000, "initial_cash": 20000000,
-        "seasonal": [0.8, 0.7, 0.9, 0.85, 0.9, 0.95, 1.0, 0.95, 1.0, 1.1, 1.2, 1.5],
-    },
-    "カスタム": {
-        "unit_price": 5000, "ad_budget": 1000000, "cpa": 2000,
-        "organic_base": 50, "organic_growth": 5.0, "churn_rate": 5.0,
-        "cogs": 1000, "shipping": 600, "server_cost": 50,
-        "payment_rate": 3.6, "mall_rate": 0.0,
-        "salary": 2500000, "insurance": 400000, "outsource": 300000,
-        "rent": 150000, "system_fee": 50000, "other_fixed": 100000,
-        "initial_investment": 5000000, "initial_cash": 10000000,
-        "seasonal": [1.0] * 12,
+        "unit_price": 25_000, "ad_budget": 2_000_000, "cpa": 5000,
+        "organic_start": 30, "organic_growth": 3.0, "churn_rate": 0.0,
+        "vc_cogs": 10_000, "vc_shipping": 1500, "vc_server": 0,
+        "vc_payment_rate": 3.6, "vc_platform_fee": 0.0,
+        "fc_salary": 4_000_000, "fc_insurance": 600_000, "fc_outsourcing": 1_000_000,
+        "fc_rent": 500_000, "fc_system": 100_000, "fc_misc": 300_000,
+        "seasonal": [0.9,0.8,1.0,1.0,1.0,1.0,1.0,0.9,1.0,1.0,1.1,1.3],
     },
 }
+MONTH_LABELS = ["1月","2月","3月","4月","5月","6月","7月","8月","9月","10月","11月","12月"]
 
-PERIOD_OPTIONS = {"12ヶ月": 12, "24ヶ月": 24, "36ヶ月": 36, "60ヶ月": 60}
+# ─────────────────────────────────────────────
+# SESSION STATE
+# ─────────────────────────────────────────────
+for key, val in [("step", 1), ("industry", "SaaS / サブスク")]:
+    if key not in st.session_state:
+        st.session_state[key] = val
 
-# ============================================================
-# SESSION STATE INITIALIZATION
-# ============================================================
-def init_session_state():
-    defaults = {
-        'step': 1,
-        'industry': "SaaS / サブスク",
-        'scenario_view': '全シナリオ比較',
-    }
-    for k, v in defaults.items():
-        if k not in st.session_state:
-            st.session_state[k] = v
+# ─────────────────────────────────────────────
+# TOP NAV
+# ─────────────────────────────────────────────
+st.markdown("""
+<div class="top-nav">
+  <div>
+    <div class="logo">Biz<span>Maker</span></div>
+    <div class="tagline">ビジネス共創プラットフォーム</div>
+  </div>
+  <div><span class="nav-badge">Phase 1 Preview</span></div>
+</div>
+""", unsafe_allow_html=True)
 
-init_session_state()
+# ─────────────────────────────────────────────
+# MAIN TABS
+# ─────────────────────────────────────────────
+tab_sim, tab_ai, tab_cons, tab_sns = st.tabs([
+    "  シミュレーター  ",
+    "  AI アドバイザー  ",
+    "  専門家に相談  ",
+    "  コミュニティ  ",
+])
 
-# ============================================================
-# CALCULATION FUNCTIONS
-# ============================================================
-def calculate_pl(params, months, scenario='base'):
-    """Calculate PL simulation for given months."""
-    data = []
-    total_customers = 0.0
-    cumulative_profit = 0.0
+# ═══════════════════════════════════════════════
+# TAB 1 — シミュレーター
+# ═══════════════════════════════════════════════
+with tab_sim:
+    # ── 業種テンプレート ──
+    col_ind, col_sc = st.columns([3, 1])
+    with col_ind:
+        industry = st.selectbox(
+            "業種テンプレート",
+            list(INDUSTRY_TEMPLATES.keys()),
+            index=list(INDUSTRY_TEMPLATES.keys()).index(st.session_state.industry),
+        )
+        st.session_state.industry = industry
+        tmpl = INDUSTRY_TEMPLATES[industry]
+    with col_sc:
+        scenario = st.radio("シナリオ", ["中庸", "楽観 +20%", "悲観 -20%"], horizontal=False)
 
-    for m in range(months):
-        season_idx = m % 12
-        season_factor = params['seasonal'][season_idx]
+    # ── ステップバー ──
+    step_labels = ["Step 1  基本情報", "Step 2  売上設計", "Step 3  コスト設計", "Step 4  資金繰り"]
+    step_html = '<div class="step-bar">'
+    for i, sl in enumerate(step_labels, 1):
+        cls = "active" if i == st.session_state.step else ("done" if i < st.session_state.step else "")
+        step_html += f'<div class="step-item {cls}">{sl}</div>'
+    step_html += "</div>"
+    st.markdown(step_html, unsafe_allow_html=True)
 
-        # Customer acquisition
-        new_from_ads = params['ad_budget'] / params['cpa'] if params['cpa'] > 0 else 0
-        growth_mult = (1 + params['organic_growth'] / 100) ** m
-        new_organic = params['organic_base'] * growth_mult
+    # ══ STEP 1 ══
+    with st.expander("Step 1 — 基本情報", expanded=(st.session_state.step == 1)):
+        c1, c2, c3 = st.columns(3)
+        with c1:
+            sim_months = st.selectbox("シミュレーション期間", [12, 24, 36, 60, 84, 120], index=2)
+        with c2:
+            target_pct = st.slider("目標営業利益率 (%)", 1, 50, 20)
+            target_rate = target_pct / 100
+        with c3:
+            initial_inv = st.number_input("初期投資額 (円)", value=5_000_000, step=500_000)
+        _, nb = st.columns([8, 1])
+        with nb:
+            if st.button("次へ", key="n1"): st.session_state.step = 2; st.rerun()
 
-        # Churn
-        churned = total_customers * (params['churn_rate'] / 100)
+    # ══ STEP 2 ══
+    with st.expander("Step 2 — 売上設計", expanded=(st.session_state.step == 2)):
+        s2a, s2b = st.columns(2)
+        with s2a:
+            unit_price   = st.number_input("平均客単価 (円)", value=tmpl["unit_price"], step=500)
+            ad_budget    = st.number_input("月間広告予算 (円)", value=tmpl["ad_budget"], step=100_000)
+            cpa          = st.number_input("CPA (円)", value=tmpl["cpa"], step=100)
+        with s2b:
+            organic_start = st.number_input("自然流入獲得数 (件/月)", value=tmpl["organic_start"], step=10)
+            org_growth_pct = st.slider("自然流入月次成長率 (%)", 0.0, 20.0, tmpl["organic_growth"], 0.5)
+            organic_growth = 1 + org_growth_pct / 100
+            churn_pct    = st.slider("月間解約率 (%)", 0.0, 50.0, tmpl["churn_rate"], 0.5)
+            churn_rate   = churn_pct / 100
 
-        # Net customers
-        total_customers = max(0, total_customers + new_from_ads + new_organic - churned)
-
-        # Revenue
-        revenue = total_customers * params['unit_price'] * season_factor
-        if scenario == 'optimistic':
-            revenue *= 1.2
-        elif scenario == 'pessimistic':
-            revenue *= 0.8
-
-        # Variable costs
-        per_unit_var = params['cogs'] + params['shipping'] + params['server_cost']
-        rate_var = (params['payment_rate'] + params['mall_rate']) / 100
-        total_variable = total_customers * per_unit_var + revenue * rate_var
-        if scenario == 'optimistic':
-            total_variable *= 0.9
-        elif scenario == 'pessimistic':
-            total_variable *= 1.1
-
-        # Marginal profit
-        marginal_profit = revenue - total_variable
-        marginal_rate = marginal_profit / revenue if revenue > 0 else 0
-
-        # Fixed costs
-        fixed_total = (params['salary'] + params['insurance'] + params['outsource']
-                       + params['rent'] + params['system_fee'] + params['other_fixed'])
-        if scenario == 'optimistic':
-            fixed_total *= 0.9
-        elif scenario == 'pessimistic':
-            fixed_total *= 1.1
-
-        ad_cost = params['ad_budget']
-
-        # Operating profit
-        operating_profit = marginal_profit - ad_cost - fixed_total
-        operating_rate = operating_profit / revenue if revenue > 0 else 0
-
-        cumulative_profit += operating_profit
-
-        # Break-even sales
-        bep_sales = (fixed_total + ad_cost) / marginal_rate if marginal_rate > 0 else float('inf')
-
-        data.append({
-            'month': m + 1,
-            'customers': round(total_customers, 1),
-            'new_ads': round(new_from_ads, 1),
-            'new_organic': round(new_organic, 1),
-            'churned': round(churned, 1),
-            'revenue': round(revenue),
-            'variable_costs': round(total_variable),
-            'marginal_profit': round(marginal_profit),
-            'marginal_rate': round(marginal_rate, 4),
-            'ad_cost': round(ad_cost),
-            'fixed_costs': round(fixed_total),
-            'operating_profit': round(operating_profit),
-            'operating_rate': round(operating_rate, 4),
-            'cumulative_profit': round(cumulative_profit),
-            'bep_sales': round(bep_sales) if bep_sales != float('inf') else None,
-        })
-
-    return pd.DataFrame(data)
-
-
-def calculate_cashflow(pl_df, params):
-    """Calculate cash flow based on PL data and payment cycles."""
-    starting_cash = params['initial_cash'] - params['initial_investment']
-    cash = starting_cash
-    cf_data = []
-
-    collection = params.get('collection_cycle', '当月')
-    payment = params.get('payment_cycle', '当月')
-
-    for idx, row in pl_df.iterrows():
-        m = int(row['month'])
-
-        # Revenue collection
-        if collection == '当月':
-            cash_in = row['revenue']
-        elif collection == '翌月':
-            cash_in = pl_df.iloc[idx - 1]['revenue'] if idx > 0 else 0
-        else:  # 翌々月
-            cash_in = pl_df.iloc[idx - 2]['revenue'] if idx > 1 else 0
-
-        # Cost payment
-        costs = row['variable_costs'] + row['ad_cost'] + row['fixed_costs']
-        if payment == '当月':
-            cash_out = costs
-        else:  # 翌月
-            cash_out = pl_df.iloc[idx - 1]['variable_costs'] + pl_df.iloc[idx - 1]['ad_cost'] + pl_df.iloc[idx - 1]['fixed_costs'] if idx > 0 else 0
-
-        cash = cash + cash_in - cash_out
-
-        cf_data.append({
-            'month': m,
-            'cash_in': round(cash_in),
-            'cash_out': round(cash_out),
-            'net_cf': round(cash_in - cash_out),
-            'cash_balance': round(cash),
-        })
-
-    return pd.DataFrame(cf_data)
-
-
-def calculate_kpis(pl_df, cf_df, params):
-    """Calculate KPI metrics."""
-    last = pl_df.iloc[-1]
-    kpis = {}
-
-    kpis['monthly_revenue'] = last['revenue']
-    kpis['operating_profit'] = last['operating_profit']
-    kpis['profit_rate'] = last['operating_rate']
-
-    # LTV
-    churn = params['churn_rate'] / 100
-    if churn > 0:
-        kpis['ltv'] = params['unit_price'] / churn
-    else:
-        kpis['ltv'] = params['unit_price'] * 60  # 60 months if no churn
-
-    # LTV/CAC
-    kpis['ltv_cac'] = kpis['ltv'] / params['cpa'] if params['cpa'] > 0 else float('inf')
-
-    # Break-even month
-    profitable_months = pl_df[pl_df['operating_profit'] > 0]
-    kpis['breakeven_month'] = int(profitable_months.iloc[0]['month']) if len(profitable_months) > 0 else None
-
-    # Payback month
-    payback = pl_df[pl_df['cumulative_profit'] > 0]
-    kpis['payback_month'] = int(payback.iloc[0]['month']) if len(payback) > 0 else None
-
-    # Runway
-    negative_cash = cf_df[cf_df['cash_balance'] < 0]
-    if len(negative_cash) > 0:
-        kpis['runway'] = int(negative_cash.iloc[0]['month']) - 1
-    else:
-        kpis['runway'] = len(cf_df)
-
-    return kpis
-
-
-# ============================================================
-# HELPER FUNCTIONS
-# ============================================================
-def fmt_yen(val):
-    """Format number as Japanese Yen."""
-    if val is None:
-        return "—"
-    if abs(val) >= 100_000_000:
-        return f"¥{val/100_000_000:.1f}億"
-    if abs(val) >= 10_000:
-        return f"¥{val/10_000:,.0f}万"
-    return f"¥{val:,.0f}"
-
-
-def fmt_pct(val):
-    """Format as percentage."""
-    if val is None:
-        return "—"
-    return f"{val * 100:.1f}%"
-
-
-def get_params_from_inputs(inputs):
-    """Build params dict from session state inputs."""
-    tmpl = INDUSTRY_TEMPLATES[inputs['industry']]
-    return {
-        'unit_price': inputs.get('unit_price', tmpl['unit_price']),
-        'ad_budget': inputs.get('ad_budget', tmpl['ad_budget']),
-        'cpa': inputs.get('cpa', tmpl['cpa']),
-        'organic_base': inputs.get('organic_base', tmpl['organic_base']),
-        'organic_growth': inputs.get('organic_growth', tmpl['organic_growth']),
-        'churn_rate': inputs.get('churn_rate', tmpl['churn_rate']),
-        'cogs': inputs.get('cogs', tmpl['cogs']),
-        'shipping': inputs.get('shipping', tmpl['shipping']),
-        'server_cost': inputs.get('server_cost', tmpl['server_cost']),
-        'payment_rate': inputs.get('payment_rate', tmpl['payment_rate']),
-        'mall_rate': inputs.get('mall_rate', tmpl['mall_rate']),
-        'salary': inputs.get('salary', tmpl['salary']),
-        'insurance': inputs.get('insurance', tmpl['insurance']),
-        'outsource': inputs.get('outsource', tmpl['outsource']),
-        'rent': inputs.get('rent', tmpl['rent']),
-        'system_fee': inputs.get('system_fee', tmpl['system_fee']),
-        'other_fixed': inputs.get('other_fixed', tmpl['other_fixed']),
-        'initial_investment': inputs.get('initial_investment', tmpl['initial_investment']),
-        'initial_cash': inputs.get('initial_cash', tmpl['initial_cash']),
-        'seasonal': tmpl['seasonal'],
-        'collection_cycle': inputs.get('collection_cycle', '当月'),
-        'payment_cycle': inputs.get('payment_cycle', '当月'),
-        'target_profit_rate': inputs.get('target_profit_rate', 20.0),
-    }
-
-
-# ============================================================
-# HEADER COMPONENT
-# ============================================================
-def render_header():
-    st.markdown("""
-    <div class="hero-header">
-        <div>
-            <div class="hero-title">📊 BizPlan</div>
-            <div class="hero-subtitle">ビジネス共創プラットフォーム — 事業計画を"作る"から"育てる"へ</div>
-        </div>
-    </div>
-    """, unsafe_allow_html=True)
-
-
-# ============================================================
-# STEP INDICATOR
-# ============================================================
-def render_step_indicator(current_step):
-    steps = [
-        ("1", "基本情報"),
-        ("2", "売上設計"),
-        ("3", "コスト設計"),
-        ("4", "資金繰り"),
-    ]
-    html_parts = []
-    for i, (num, label) in enumerate(steps):
-        step_num = i + 1
-        if step_num < current_step:
-            cls = "step-done"
-            icon = "✓"
-        elif step_num == current_step:
-            cls = "step-active"
-            icon = num
+        use_churn  = st.checkbox("解約率を反映する", value=True)
+        use_season = st.checkbox("季節変動を反映する", value=True)
+        if use_season:
+            sf_cols = st.columns(6)
+            seasonal = []
+            for idx, ml in enumerate(MONTH_LABELS):
+                with sf_cols[idx % 6]:
+                    seasonal.append(st.number_input(ml, 0.1, 3.0, tmpl["seasonal"][idx], 0.05, key=f"sf{idx}"))
         else:
-            cls = "step-pending"
-            icon = num
-        html_parts.append(f'<div class="step-item {cls}">{icon} {label}</div>')
-        if i < len(steps) - 1:
-            html_parts.append('<div class="step-connector"></div>')
+            seasonal = [1.0] * 12
 
-    st.markdown(f'<div class="step-container">{"".join(html_parts)}</div>', unsafe_allow_html=True)
+        bc, _, nc = st.columns([1, 7, 1])
+        with bc:
+            if st.button("戻る", key="b2"): st.session_state.step = 1; st.rerun()
+        with nc:
+            if st.button("次へ", key="n2"): st.session_state.step = 3; st.rerun()
 
+    # ══ STEP 3 ══
+    with st.expander("Step 3 — コスト設計（固定費 / 変動費）", expanded=(st.session_state.step == 3)):
+        s3a, s3b = st.columns(2)
+        with s3a:
+            st.caption("変動費（1件ごと）")
+            vc_cogs    = st.number_input("仕入原価 (円)", value=tmpl["vc_cogs"], step=100)
+            vc_ship    = st.number_input("配送料 (円)", value=tmpl["vc_shipping"], step=50)
+            vc_srv     = st.number_input("サーバー原価 (円/件)", value=tmpl["vc_server"], step=10)
+            vc_pay     = st.number_input("決済手数料 (%)", value=tmpl["vc_payment_rate"], step=0.1) / 100
+            vc_plat    = st.number_input("モール手数料 (%)", value=tmpl["vc_platform_fee"], step=0.1) / 100
+        with s3b:
+            st.caption("固定費（月額）")
+            fc_sal  = st.number_input("給与合計", value=tmpl["fc_salary"], step=100_000)
+            fc_ins  = st.number_input("社会保険料", value=tmpl["fc_insurance"], step=50_000)
+            fc_out  = st.number_input("業務委託費", value=tmpl["fc_outsourcing"], step=50_000)
+            fc_rent = st.number_input("家賃", value=tmpl["fc_rent"], step=10_000)
+            fc_sys  = st.number_input("システム利用料", value=tmpl["fc_system"], step=5_000)
+            fc_misc = st.number_input("その他固定費", value=tmpl["fc_misc"], step=10_000)
+        total_fixed = fc_sal + fc_ins + fc_out + fc_rent + fc_sys + fc_misc
 
-# ============================================================
-# KPI DASHBOARD
-# ============================================================
-def render_kpi_dashboard(kpis, params):
-    target_rate = params['target_profit_rate'] / 100
+        bc3, _, nc3 = st.columns([1, 7, 1])
+        with bc3:
+            if st.button("戻る", key="b3"): st.session_state.step = 2; st.rerun()
+        with nc3:
+            if st.button("次へ", key="n3"): st.session_state.step = 4; st.rerun()
 
-    cards = [
-        {
-            'icon': '💰', 'title': '月商（最終月）',
-            'value': fmt_yen(kpis['monthly_revenue']),
-            'color': 'neutral',
-        },
-        {
-            'icon': '📈', 'title': '営業利益（最終月）',
-            'value': fmt_yen(kpis['operating_profit']),
-            'color': 'positive' if kpis['operating_profit'] > 0 else 'negative',
-        },
-        {
-            'icon': '📊', 'title': '利益率（最終月）',
-            'value': fmt_pct(kpis['profit_rate']),
-            'color': 'positive' if kpis['profit_rate'] >= target_rate else 'warning',
-        },
-        {
-            'icon': '👥', 'title': 'LTV',
-            'value': fmt_yen(kpis['ltv']),
-            'color': 'neutral',
-        },
-        {
-            'icon': '⚡', 'title': 'LTV/CAC比率',
-            'value': f"{kpis['ltv_cac']:.1f}x" if kpis['ltv_cac'] != float('inf') else "∞",
-            'color': 'positive' if kpis['ltv_cac'] >= 3 else 'negative',
-        },
-        {
-            'icon': '🎯', 'title': '黒字化月',
-            'value': f"{kpis['breakeven_month']}ヶ月目" if kpis['breakeven_month'] else "期間内未達",
-            'color': 'positive' if kpis['breakeven_month'] else 'negative',
-        },
-        {
-            'icon': '🔄', 'title': '累損回収月',
-            'value': f"{kpis['payback_month']}ヶ月目" if kpis['payback_month'] else "期間内未達",
-            'color': 'positive' if kpis['payback_month'] else 'warning',
-        },
-        {
-            'icon': '🛡️', 'title': 'ランウェイ',
-            'value': f"{kpis['runway']}ヶ月",
-            'color': 'negative' if kpis['runway'] < 6 else ('warning' if kpis['runway'] < 12 else 'positive'),
-        },
-    ]
+    # ══ STEP 4 ══
+    with st.expander("Step 4 — 資金繰り（キャッシュフロー）", expanded=(st.session_state.step == 4)):
+        s4a, s4b = st.columns(2)
+        with s4a:
+            cash_init = st.number_input("手元現金 (円)", value=10_000_000, step=1_000_000)
+            pay_cyc   = st.selectbox("入金サイクル", ["当月", "翌月", "翌々月"])
+        with s4b:
+            exp_cyc   = st.selectbox("支払サイクル", ["当月", "翌月"])
+        pay_delay = {"当月":0,"翌月":1,"翌々月":2}[pay_cyc]
+        exp_delay = {"当月":0,"翌月":1}[exp_cyc]
+        bc4, _ = st.columns([1, 8])
+        with bc4:
+            if st.button("戻る", key="b4"): st.session_state.step = 3; st.rerun()
 
-    html = '<div class="kpi-grid">'
-    for c in cards:
-        html += f"""
-        <div class="kpi-card kpi-{c['color']}">
-            <div class="kpi-icon">{c['icon']}</div>
-            <div class="kpi-value">{c['value']}</div>
-            <div class="kpi-title">{c['title']}</div>
+    # ─── デフォルト補完（Stepを飛ばした場合） ───
+    try:
+        _ = unit_price
+    except NameError:
+        unit_price = tmpl["unit_price"]; ad_budget = tmpl["ad_budget"]; cpa = tmpl["cpa"]
+        organic_start = tmpl["organic_start"]; organic_growth = 1 + tmpl["organic_growth"]/100
+        churn_rate = tmpl["churn_rate"]/100; use_churn = True; use_season = True
+        seasonal = tmpl["seasonal"]
+    try:
+        _ = total_fixed
+    except NameError:
+        vc_cogs = tmpl["vc_cogs"]; vc_ship = tmpl["vc_shipping"]; vc_srv = tmpl["vc_server"]
+        vc_pay = tmpl["vc_payment_rate"]/100; vc_plat = tmpl["vc_platform_fee"]/100
+        fc_sal = tmpl["fc_salary"]; fc_ins = tmpl["fc_insurance"]; fc_out = tmpl["fc_outsourcing"]
+        fc_rent = tmpl["fc_rent"]; fc_sys = tmpl["fc_system"]; fc_misc = tmpl["fc_misc"]
+        total_fixed = fc_sal + fc_ins + fc_out + fc_rent + fc_sys + fc_misc
+    try:
+        _ = cash_init
+    except NameError:
+        cash_init = 10_000_000; pay_delay = 0; exp_delay = 0
+    try:
+        _ = sim_months; _ = target_rate
+    except NameError:
+        sim_months = 36; target_rate = 0.20; target_pct = 20; initial_inv = 5_000_000
+
+    # ─── シナリオ係数 ───
+    if scenario == "楽観 +20%":
+        s_mult, c_mult = 1.2, 0.9
+    elif scenario == "悲観 -20%":
+        s_mult, c_mult = 0.8, 1.1
+    else:
+        s_mult, c_mult = 1.0, 1.0
+
+    # ─── 計算ロジック ───
+    rows = []
+    cum_profit = 0
+    active_cust = 0
+    cash = cash_init
+    s_buf = [0] * (pay_delay + 1)
+    e_buf = [0] * (exp_delay + 1)
+    bep_m = rec_m = None
+
+    for i in range(sim_months):
+        m = i + 1
+        cal = i % 12
+        sf = seasonal[cal] if use_season else 1.0
+        u_ad  = int(ad_budget / cpa) if cpa > 0 else 0
+        u_org = int(organic_start * (organic_growth ** i))
+        nc    = u_ad + u_org
+        ch    = int(active_cust * churn_rate) if use_churn and active_cust > 0 else 0
+        active_cust = max(0, active_cust + nc - ch)
+        tu    = int((active_cust if use_churn else nc) * sf)
+        sales = int(tu * unit_price * s_mult)
+        vc    = (tu*(vc_cogs+vc_ship+vc_srv) + sales*(vc_pay+vc_plat)) * c_mult
+        gp    = sales - vc
+        op    = gp - ad_budget - total_fixed * c_mult
+        cum_profit += op
+        mr    = gp / sales if sales > 0 else 0
+        bep   = (total_fixed*c_mult + ad_budget) / mr if mr > 0 else 0
+        if bep_m is None and op > 0: bep_m = m
+        if rec_m is None and cum_profit > 0: rec_m = m
+        # CF
+        s_buf.append(sales); e_buf.append(abs(vc) + ad_budget + total_fixed*c_mult)
+        cash = cash + s_buf.pop(0) - e_buf.pop(0)
+        rows.append({"月":f"{m}ヶ月目","月番号":m,"暦月":MONTH_LABELS[cal],
+                     "季節係数":sf,"新規獲得":nc,"解約数":ch,"アクティブ顧客数":active_cust,
+                     "販売数":tu,"売上高":sales,"変動費":vc,"限界利益":gp,
+                     "広告宣伝費":ad_budget,"固定費合計":total_fixed*c_mult,
+                     "営業利益":op,"累積利益":cum_profit,"損益分岐点売上":bep,
+                     "キャッシュ残高":cash,"費用_変動費":vc,
+                     "費用_広告宣伝費":ad_budget,"費用_固定費":total_fixed*c_mult})
+
+    df = pd.DataFrame(rows)
+    last = df.iloc[-1]
+    cur_sales  = last["売上高"]
+    cur_profit = last["営業利益"]
+    cur_rate   = cur_profit / cur_sales if cur_sales > 0 else 0
+    gap        = cur_sales * target_rate - cur_profit
+    ltv        = unit_price / churn_rate if churn_rate > 0 else 999_999
+    ltv_cac    = ltv / cpa if cpa > 0 else 999
+
+    # ─── ユニットエコノミクス ───
+    st.markdown('<div class="section-title">ユニットエコノミクス</div>', unsafe_allow_html=True)
+    vc_per_unit = vc_cogs + vc_ship + vc_srv + unit_price * (vc_pay + vc_plat)
+    margin_per_unit = unit_price - vc_per_unit
+    margin_pct = margin_per_unit / unit_price * 100 if unit_price > 0 else 0
+    ltv_val = unit_price / churn_rate if churn_rate > 0 else unit_price * 120
+    cac_val = cpa
+    ltv_cac_ratio = ltv_val / cac_val if cac_val > 0 else 999
+    payback = cac_val / margin_per_unit if margin_per_unit > 0 else 999
+    avg_life = 1 / churn_rate if churn_rate > 0 else 120
+
+    ue_html = '<div class="kpi-grid">'
+    ue_html += f"""<div class="kpi-card accent">
+      <div class="label">客単価 (ARPU)</div><div class="value">¥{unit_price:,}</div>
+      <div class="delta neutral">1取引あたり</div></div>"""
+    ue_html += f"""<div class="kpi-card {'success' if margin_pct > 50 else 'warn'}">
+      <div class="label">限界利益 / 件</div><div class="value">¥{margin_per_unit:,.0f}</div>
+      <div class="delta {'up' if margin_pct > 50 else 'down'}">利益率 {margin_pct:.1f}%</div></div>"""
+    ue_html += f"""<div class="kpi-card accent">
+      <div class="label">LTV (顧客生涯価値)</div><div class="value">¥{ltv_val:,.0f}</div>
+      <div class="delta neutral">平均 {avg_life:.1f}ヶ月</div></div>"""
+    ue_html += f"""<div class="kpi-card {'success' if cac_val < ltv_val / 3 else 'danger'}">
+      <div class="label">CAC (獲得単価)</div><div class="value">¥{cac_val:,}</div>
+      <div class="delta {'up' if cac_val < ltv_val / 3 else 'down'}">CPA = ¥{cpa:,}</div></div>"""
+    ue_html += f"""<div class="kpi-card {'success' if ltv_cac_ratio >= 3 else 'danger'}">
+      <div class="label">LTV / CAC</div><div class="value">{ltv_cac_ratio:.1f}x</div>
+      <div class="delta {'up' if ltv_cac_ratio >= 3 else 'down'}">{'✓ 健全 (3x以上)' if ltv_cac_ratio >= 3 else '▽ 改善が必要 (3x未満)'}</div></div>"""
+    ue_html += f"""<div class="kpi-card {'success' if payback < 12 else 'warn'}">
+      <div class="label">ペイバック期間</div><div class="value">{payback:.1f}ヶ月</div>
+      <div class="delta {'up' if payback < 12 else 'down'}">{'✓ 12ヶ月以内' if payback < 12 else '▽ 12ヶ月超'}</div></div>"""
+    ue_html += "</div>"
+    st.markdown(ue_html, unsafe_allow_html=True)
+
+    # ユニットエコノミクス詳細
+    with st.expander("ユニットエコノミクス詳細を表示"):
+        ue_c1, ue_c2 = st.columns(2)
+        with ue_c1:
+            st.markdown("**収益構造（1顧客あたり）**")
+            ue_items = {
+                "売上単価": unit_price,
+                "仕入原価": -vc_cogs,
+                "配送料": -vc_ship,
+                "サーバー原価": -vc_srv,
+                "決済手数料": -int(unit_price * vc_pay),
+                "モール手数料": -int(unit_price * vc_plat),
+                "**限界利益**": margin_per_unit,
+            }
+            ue_df = pd.DataFrame({"項目": ue_items.keys(), "金額 (円)": ue_items.values()})
+            st.dataframe(ue_df, hide_index=True, use_container_width=True)
+        with ue_c2:
+            st.markdown("**判定基準**")
+            checks = [
+                ("LTV / CAC ≥ 3.0", ltv_cac_ratio >= 3, f"{ltv_cac_ratio:.1f}x"),
+                ("ペイバック ≤ 12ヶ月", payback <= 12, f"{payback:.1f}ヶ月"),
+                ("限界利益率 ≥ 50%", margin_pct >= 50, f"{margin_pct:.1f}%"),
+                ("解約率 ≤ 5%", churn_rate * 100 <= 5, f"{churn_rate*100:.1f}%"),
+            ]
+            for label, ok, val in checks:
+                icon = "✅" if ok else "⚠️"
+                st.markdown(f"{icon} **{label}** → 現在: {val}")
+
+    # ─── KPI CARDS ───
+    st.markdown('<div class="section-title">KPI ダッシュボード</div>', unsafe_allow_html=True)
+
+    def kpi(label, value, delta="", delta_type="neutral", accent="accent"):
+        return f"""
+        <div class="kpi-card {accent}">
+          <div class="label">{label}</div>
+          <div class="value">{value}</div>
+          <div class="delta {delta_type}">{delta}</div>
         </div>"""
-    html += '</div>'
-    st.markdown(html, unsafe_allow_html=True)
 
+    profit_ok = cur_rate >= target_rate
+    ltv_ok = ltv_cac >= 3
+    run_val = int(cash_init / abs(df["営業利益"].mean())) if df["営業利益"].mean() < 0 else 999
 
-# ============================================================
-# CHARTS
-# ============================================================
-def render_charts(pl_base, pl_opt, pl_pes, cf_df):
-    chart_tabs = st.tabs(["📈 収支推移", "💵 キャッシュフロー", "🔀 シナリオ比較",
-                           "🧱 コスト構造", "👥 顧客推移", "📋 詳細データ"])
+    kpi_html = '<div class="kpi-grid">'
+    kpi_html += kpi("月商", f"¥{cur_sales:,.0f}", f"目標利益率 {target_pct}%", "neutral", "accent")
+    kpi_html += kpi("営業利益", f"¥{cur_profit:,.0f}",
+                    f"利益率 {cur_rate*100:.1f}% {'✓達成' if profit_ok else '▽未達'}",
+                    "up" if profit_ok else "down", "success" if profit_ok else "danger")
+    kpi_html += kpi("LTV / CAC", f"{ltv_cac:.1f}x", "3x以上が健全",
+                    "up" if ltv_ok else "down", "success" if ltv_ok else "warn")
+    kpi_html += kpi("黒字化", f"{bep_m}ヶ月目" if bep_m else "期間外", "", "neutral", "accent")
+    kpi_html += kpi("ランウェイ", f"{run_val}ヶ月" if run_val < 999 else "黒字運転", "",
+                    "down" if 0 < run_val < 6 else "neutral", "danger" if 0 < run_val < 6 else "accent")
+    kpi_html += kpi("アクティブ顧客", f"{last['アクティブ顧客数']:,} 人",
+                    f"月{last['新規獲得']:,}件獲得 / {last['解約数']:,}件解約", "neutral", "accent")
+    kpi_html += "</div>"
+    st.markdown(kpi_html, unsafe_allow_html=True)
 
-    # 1. Revenue & Profit Trend
-    with chart_tabs[0]:
-        fig = go.Figure()
-        fig.add_trace(go.Bar(x=pl_base['month'], y=pl_base['revenue'],
-                             name='売上高', marker_color=COLORS['primary'], opacity=0.7))
-        fig.add_trace(go.Bar(x=pl_base['month'], y=pl_base['variable_costs'],
-                             name='変動費', marker_color=COLORS['danger'], opacity=0.7))
-        fig.add_trace(go.Bar(x=pl_base['month'], y=pl_base['fixed_costs'] + pl_base['ad_cost'],
-                             name='固定費+広告費', marker_color=COLORS['warning'], opacity=0.7))
-        fig.add_trace(go.Scatter(x=pl_base['month'], y=pl_base['operating_profit'],
-                                 name='営業利益', line=dict(color=COLORS['success'], width=3)))
-        fig.add_trace(go.Scatter(x=pl_base['month'], y=pl_base['cumulative_profit'],
-                                 name='累積利益', line=dict(color=COLORS['cyan'], width=2, dash='dash')))
-        fig.update_layout(**PLOTLY_LAYOUT, title='月次収支推移', barmode='group',
-                         xaxis_title='月', yaxis_title='金額（円）')
-        st.plotly_chart(fig, use_container_width=True)
+    # ─── 改善提案 ───
+    st.markdown('<div class="section-title">目標達成シミュレーション</div>', unsafe_allow_html=True)
+    if profit_ok:
+        st.success(f"目標 {target_pct}% を達成しています（現在 {cur_rate*100:.1f}%）")
+    else:
+        st.warning(f"目標 {target_pct}% まで あと ¥{gap:,.0f}/月 必要です")
+        ac1, ac2, ac3, ac4 = st.columns(4)
+        pu = gap / last["販売数"] if last["販売数"] > 0 else 0
+        with ac1:
+            st.markdown(f"""<div class="advice-card">
+              <div class="advice-title">単価アップ</div>
+              <div class="advice-value">¥{unit_price+pu:,.0f}</div>
+              <div class="advice-desc">+{pu:,.0f}円/件 の値上げ</div>
+            </div>""", unsafe_allow_html=True)
+        with ac2:
+            st.markdown(f"""<div class="advice-card">
+              <div class="advice-title">固定費削減</div>
+              <div class="advice-value">¥{max(0,total_fixed-gap):,.0f}</div>
+              <div class="advice-desc">月額 {gap:,.0f}円 の削減</div>
+            </div>""", unsafe_allow_html=True)
+        with ac3:
+            ncpa = cpa * max(0, 1 - gap/ad_budget) if ad_budget > 0 else cpa
+            st.markdown(f"""<div class="advice-card">
+              <div class="advice-title">CPA 改善</div>
+              <div class="advice-value">¥{ncpa:,.0f}</div>
+              <div class="advice-desc">現在 ¥{cpa:,} → 目標 ¥{ncpa:,.0f}</div>
+            </div>""", unsafe_allow_html=True)
+        with ac4:
+            nc_rate = churn_rate * 0.5
+            st.markdown(f"""<div class="advice-card">
+              <div class="advice-title">解約率半減</div>
+              <div class="advice-value">{nc_rate*100:.1f}%</div>
+              <div class="advice-desc">現在 {churn_rate*100:.1f}% → {nc_rate*100:.1f}%</div>
+            </div>""", unsafe_allow_html=True)
 
-    # 2. Cash Flow
-    with chart_tabs[1]:
-        fig = go.Figure()
-        fig.add_trace(go.Bar(x=cf_df['month'], y=cf_df['cash_in'],
-                             name='入金', marker_color=COLORS['success'], opacity=0.7))
-        fig.add_trace(go.Bar(x=cf_df['month'], y=-cf_df['cash_out'],
-                             name='出金', marker_color=COLORS['danger'], opacity=0.7))
-        fig.add_trace(go.Scatter(x=cf_df['month'], y=cf_df['cash_balance'],
-                                 name='キャッシュ残高', line=dict(color=COLORS['primary'], width=3),
-                                 fill='tozeroy', fillcolor='rgba(102,126,234,0.1)'))
-        fig.add_hline(y=0, line_dash="dash", line_color="#ef4444", opacity=0.5)
-        fig.update_layout(**PLOTLY_LAYOUT, title='キャッシュフロー推移', barmode='relative',
-                         xaxis_title='月', yaxis_title='金額（円）')
-        st.plotly_chart(fig, use_container_width=True)
+    # ─── グラフ ───
+    st.markdown('<div class="section-title">グラフ分析</div>', unsafe_allow_html=True)
 
-    # 3. Scenario Comparison
-    with chart_tabs[2]:
-        fig = go.Figure()
-        fig.add_trace(go.Scatter(x=pl_opt['month'], y=pl_opt['cumulative_profit'],
-                                 name='楽観（売上+20%, コスト-10%）',
-                                 line=dict(color=COLORS['success'], width=2),
-                                 fill='tozeroy', fillcolor='rgba(16,185,129,0.05)'))
-        fig.add_trace(go.Scatter(x=pl_base['month'], y=pl_base['cumulative_profit'],
-                                 name='中庸（ユーザー入力値）',
-                                 line=dict(color=COLORS['primary'], width=3)))
-        fig.add_trace(go.Scatter(x=pl_pes['month'], y=pl_pes['cumulative_profit'],
-                                 name='悲観（売上-20%, コスト+10%）',
-                                 line=dict(color=COLORS['danger'], width=2),
-                                 fill='tozeroy', fillcolor='rgba(239,68,68,0.05)'))
-        fig.add_hline(y=0, line_dash="dash", line_color="#94a3b8", opacity=0.5)
-        fig.update_layout(**PLOTLY_LAYOUT, title='3シナリオ累積利益比較',
-                         xaxis_title='月', yaxis_title='累積利益（円）')
-        st.plotly_chart(fig, use_container_width=True)
+    # 月/年 切り替え
+    graph_col1, graph_col2 = st.columns([3, 1])
+    with graph_col2:
+        view_mode = st.radio("表示単$��", ["月単位", "年単$��"], horizontal=True, key="view_mode")
 
-    # 4. Cost Structure
-    with chart_tabs[3]:
-        last = pl_base.iloc[-1]
-        labels = ['変動費', '広告宣伝費', '給与', '社会保険料', '業務委託費', '地代家賃', 'システム利用料', 'その他固定費']
-        # Extract individual fixed cost components for the pie chart
-        fixed_total = last['fixed_costs']
-        ad = last['ad_cost']
-        var = last['variable_costs']
-        # We need to access params for breakdown, but we have only totals
-        # Use approximate ratios from last month
-        values = [var, ad, fixed_total * 0.45, fixed_total * 0.07,
-                  fixed_total * 0.05, fixed_total * 0.03, fixed_total * 0.01, fixed_total * 0.39]
+    if view_mode == "年単$��":
+        # 年単位に集約
+        df["年"] = ((df["月番号"] - 1) // 12) + 1
+        df_yearly = df.groupby("年").agg({
+            "売上高": "sum", "変動費": "sum", "限界利益": "sum",
+            "広告宣伝費": "sum", "固定費合計": "sum", "営業利益": "sum",
+            "累積利益": "last", "損益分岐点売上": "mean",
+            "キャッシュ残高": "last", "新規獲得": "sum", "解約数": "sum",
+            "アクティブ顧客数": "last", "販売数": "sum",
+            "費用_変動費": "sum", "費用_広告宣伝費": "sum", "費用_固定費": "sum",
+        }).reset_index()
+        df_yearly["月"] = df_yearly["年"].apply(lambda y: f"{y}年目")
+        df_yearly["月番号"] = df_yearly["年"]
+        df_view = df_yearly
+        x_title = "年"
+    else:
+        df_view = df
+        x_title = "月"
 
-        col1, col2 = st.columns(2)
-        with col1:
-            fig = go.Figure(data=[go.Pie(labels=labels, values=values,
-                                         hole=0.55, marker=dict(
-                    colors=[COLORS['danger'], COLORS['warning'], COLORS['primary'],
-                            COLORS['purple'], COLORS['cyan'], COLORS['pink'],
-                            COLORS['blue'], '#94a3b8']))])
-            fig.update_layout(**PLOTLY_LAYOUT, title='コスト構成比（最終月）')
-            st.plotly_chart(fig, use_container_width=True)
+    g1, g2, g3, g4, g5, g6 = st.tabs(["収支推移","キャッシュフロー","シナリオ比較","コスト構造","顧客推移","データ表"])
 
-        with col2:
-            fig = go.Figure()
-            fig.add_trace(go.Bar(x=pl_base['month'], y=pl_base['variable_costs'],
-                                 name='変動費', marker_color=COLORS['danger']))
-            fig.add_trace(go.Bar(x=pl_base['month'], y=pl_base['ad_cost'],
-                                 name='広告費', marker_color=COLORS['warning']))
-            fig.add_trace(go.Bar(x=pl_base['month'], y=pl_base['fixed_costs'],
-                                 name='固定費', marker_color=COLORS['primary']))
-            fig.update_layout(**PLOTLY_LAYOUT, title='コスト推移', barmode='stack',
-                             xaxis_title='月', yaxis_title='金額（円）')
-            st.plotly_chart(fig, use_container_width=True)
+    with g1:
+        base = alt.Chart(df_view).encode(x=alt.X("月番号:Q",title=x_title))
+        ls = base.mark_line(color="#2196F3",strokeWidth=2.5).encode(y="売上高:Q",tooltip=["月","売上高"])
+        lb = base.mark_line(color="#94A3B8",strokeDash=[4,4]).encode(y="損益分岐点売上:Q")
+        ap = base.mark_area(opacity=0.25).encode(y="営業利益:Q",
+             color=alt.condition(alt.datum.営業利益>0,alt.value("#16A34A"),alt.value("#DC2626")))
+        st.altair_chart((ap+ls+lb).interactive(),use_container_width=True)
 
-    # 5. Customer Growth
-    with chart_tabs[4]:
-        fig = go.Figure()
-        fig.add_trace(go.Scatter(x=pl_base['month'], y=pl_base['customers'],
-                                 name='累積顧客数', line=dict(color=COLORS['primary'], width=3),
-                                 fill='tozeroy', fillcolor='rgba(102,126,234,0.1)'))
-        fig.add_trace(go.Bar(x=pl_base['month'], y=pl_base['new_ads'],
-                             name='広告新規', marker_color=COLORS['purple'], opacity=0.6))
-        fig.add_trace(go.Bar(x=pl_base['month'], y=pl_base['new_organic'],
-                             name='自然流入', marker_color=COLORS['success'], opacity=0.6))
-        fig.add_trace(go.Bar(x=pl_base['month'], y=-pl_base['churned'],
-                             name='解約', marker_color=COLORS['danger'], opacity=0.6))
-        fig.update_layout(**PLOTLY_LAYOUT, title='顧客推移', barmode='relative',
-                         xaxis_title='月', yaxis_title='顧客数')
-        st.plotly_chart(fig, use_container_width=True)
+    with g2:
+        cf = alt.Chart(df_view).mark_area(opacity=0.5).encode(
+            x=alt.X("月番号:Q",title=x_title),y="キャッシュ残高:Q",
+            color=alt.condition(alt.datum.キャッシュ残高>0,alt.value("#2196F3"),alt.value("#DC2626")),
+            tooltip=["月","キャッシュ残高"])
+        st.altair_chart((cf+alt.Chart(pd.DataFrame({"y":[0]})).mark_rule(color="#DC2626",strokeDash=[3,3]).encode(y="y:Q")).interactive(),use_container_width=True)
 
-    # 6. Detail Data Table
-    with chart_tabs[5]:
-        display_df = pl_base.copy()
-        display_df.columns = ['月', '顧客数', '広告新規', '自然流入', '解約',
-                               '売上高', '変動費', '限界利益', '限界利益率',
-                               '広告費', '固定費', '営業利益', '営業利益率',
-                               '累積利益', '損益分岐点売上']
-        # Format currency columns
-        yen_cols = ['売上高', '変動費', '限界利益', '広告費', '固定費', '営業利益', '累積利益', '損益分岐点売上']
-        for col in yen_cols:
-            display_df[col] = display_df[col].apply(lambda x: f"¥{x:,.0f}" if x is not None else "—")
-        pct_cols = ['限界利益率', '営業利益率']
-        for col in pct_cols:
-            display_df[col] = display_df[col].apply(lambda x: f"{x*100:.1f}%")
-        st.dataframe(display_df, use_container_width=True, height=500)
+    with g3:
+        def sc(sm, cm, label):
+            r=[]; cum=0; ac=0
+            for i in range(sim_months):
+                u_ad2 = int(ad_budget/cpa) if cpa>0 else 0
+                nc2 = u_ad2 + int(organic_start*(organic_growth**i))
+                ch2 = int(ac*churn_rate) if use_churn and ac>0 else 0
+                ac = max(0,ac+nc2-ch2)
+                tu2 = int((ac if use_churn else nc2)*(seasonal[i%12] if use_season else 1))
+                s2 = int(tu2*unit_price*sm)
+                vc2 = (tu2*(vc_cogs+vc_ship+vc_srv)+s2*(vc_pay+vc_plat))*cm
+                cum += s2-vc2-ad_budget-total_fixed*cm
+                r.append({"月番号":i+1,"累積利益":cum,"シナリオ":label})
+            return pd.DataFrame(r)
+        df_all = pd.concat([sc(1.2,0.9,"楽観"),sc(1.0,1.0,"中庸"),sc(0.8,1.1,"悲観")])
+        sc_ch = alt.Chart(df_all).mark_line(strokeWidth=2).encode(
+            x="月番号:Q",y="累積利益:Q",
+            color=alt.Color("シナリオ:N",scale=alt.Scale(range=["#16A34A","#2196F3","#DC2626"])),
+            tooltip=["月番号","シナリオ","累積利益"])
+        st.altair_chart(sc_ch.interactive(),use_container_width=True)
 
+    with g4:
+        cd = df_view.melt(id_vars=["月"],value_vars=["費用_変動費","費用_広告宣伝費","費用_固定費"],var_name="費用種別",value_name="金額")
+        st.altair_chart(alt.Chart(cd).mark_area().encode(
+            x=alt.X("月:N",sort=None),y="金額:Q",
+            color=alt.Color("費用種別:N",scale=alt.Scale(range=["#F59E0B","#EF4444","#6366F1"])),
+            tooltip=["月","費用種別","金額"]),use_container_width=True)
 
-# ============================================================
-# IMPROVEMENT SUGGESTIONS
-# ============================================================
-def render_improvements(pl_df, params, kpis):
-    st.markdown("#### 💡 目標達成のための改善提案")
-
-    target = params['target_profit_rate'] / 100
-    current_rate = kpis['profit_rate']
-    last = pl_df.iloc[-1]
-    revenue = last['revenue']
-    variable = last['variable_costs']
-    fixed = last['fixed_costs']
-    ad = last['ad_cost']
-
-    suggestions = []
-
-    # Price increase suggestion
-    if current_rate < target and revenue > 0:
-        needed_revenue = (fixed + ad) / (target + (1 - variable / revenue)) if variable / revenue < 1 else revenue * 1.2
-        price_increase_pct = ((needed_revenue / revenue) - 1) * 100 if revenue > 0 else 0
-        suggestions.append({
-            'icon': '💲', 'title': '客単価の見直し',
-            'value': f'+{min(price_increase_pct, 50):.0f}%アップで目標達成',
-        })
-
-    # Fixed cost reduction
-    if fixed > 0:
-        savings_needed = max(0, (fixed + ad + variable - revenue * (1 - target)))
-        pct = min(savings_needed / fixed * 100, 30)
-        suggestions.append({
-            'icon': '✂️', 'title': '固定費の削減',
-            'value': f'-{pct:.0f}%削減で利益改善',
-        })
-
-    # CPA improvement
-    if params['cpa'] > 0:
-        suggestions.append({
-            'icon': '🎯', 'title': 'CPA改善',
-            'value': f'現在¥{params["cpa"]:,} → 20%削減で利益改善',
-        })
-
-    # Churn improvement
-    if params['churn_rate'] > 0:
-        new_ltv = params['unit_price'] / ((params['churn_rate'] * 0.8) / 100)
-        improvement = new_ltv - kpis['ltv']
-        suggestions.append({
-            'icon': '🔄', 'title': '解約率の改善',
-            'value': f'解約率20%改善でLTV +{fmt_yen(improvement)}',
-        })
-
-    cols = st.columns(len(suggestions))
-    for i, s in enumerate(suggestions):
-        with cols[i]:
-            st.markdown(f"""
-            <div class="improvement-card">
-                <div class="improvement-icon">{s['icon']}</div>
-                <div class="improvement-title">{s['title']}</div>
-                <div class="improvement-value">{s['value']}</div>
-            </div>
-            """, unsafe_allow_html=True)
-
-
-# ============================================================
-# EXPORT FUNCTIONS
-# ============================================================
-def render_export(pl_df, cf_df):
-    st.markdown("#### 📥 データエクスポート")
-    col1, col2, col3 = st.columns(3)
-
-    with col1:
-        csv_data = pl_df.to_csv(index=False).encode('utf-8-sig')
-        st.download_button("📄 PL CSV ダウンロード", csv_data, "pl_simulation.csv",
-                          "text/csv", use_container_width=True)
-    with col2:
-        output = BytesIO()
-        with pd.ExcelWriter(output, engine='openpyxl') as writer:
-            pl_df.to_excel(writer, sheet_name='PL', index=False)
-            cf_df.to_excel(writer, sheet_name='CashFlow', index=False)
-        st.download_button("📊 Excel ダウンロード", output.getvalue(),
-                          "business_plan.xlsx",
-                          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                          use_container_width=True)
-    with col3:
-        st.button("📕 PDF ダウンロード", disabled=True, use_container_width=True,
-                  help="Phase 2で実装予定")
-
-
-# ============================================================
-# TAB 1: BUSINESS PLAN
-# ============================================================
-def business_plan_tab():
-    current_step = st.session_state.step
-
-    # Industry template selector
-    col1, col2, col3 = st.columns([2, 1, 1])
-    with col1:
-        industry = st.selectbox("🏭 業種テンプレート", list(INDUSTRY_TEMPLATES.keys()),
-                                key='industry_select',
-                                help="業種を選択すると初期値がプリセットされます")
-    with col2:
-        period_label = st.selectbox("📅 シミュレーション期間", list(PERIOD_OPTIONS.keys()),
-                                    index=2, key='period_select')
-        months = PERIOD_OPTIONS[period_label]
-    with col3:
-        scenario = st.selectbox("🔀 シナリオ表示", ['中庸（基本）', '楽観', '悲観', '全シナリオ比較'],
-                                key='scenario_select')
-
-    tmpl = INDUSTRY_TEMPLATES[industry]
-
-    # Step indicator
-    render_step_indicator(current_step)
-
-    # Wizard input
-    inputs = {'industry': industry}
-
-    # Step 1: Basic Info
-    if current_step == 1:
-        st.markdown("### Step 1: 基本情報")
-        st.caption("事業の基本的な設定を入力してください")
-        col1, col2 = st.columns(2)
-        with col1:
-            inputs['initial_investment'] = st.number_input(
-                "💰 初期投資額", value=tmpl['initial_investment'],
-                step=500000, format="%d", help="事業開始に必要な資金")
-        with col2:
-            inputs['target_profit_rate'] = st.slider(
-                "🎯 目標営業利益率（%）", 5, 50, 20, help="達成したい利益率の目標値")
-
-    # Step 2: Revenue Design
-    elif current_step == 2:
-        st.markdown("### Step 2: 売上設計")
-        st.caption("売上に関するパラメータを設定してください")
-        col1, col2, col3 = st.columns(3)
-        with col1:
-            inputs['unit_price'] = st.number_input(
-                "💲 平均客単価", value=tmpl['unit_price'], step=500, format="%d")
-            inputs['cpa'] = st.number_input(
-                "🎯 CPA（1件獲得コスト）", value=tmpl['cpa'], step=100, format="%d")
-        with col2:
-            inputs['ad_budget'] = st.number_input(
-                "📢 月間広告予算", value=tmpl['ad_budget'], step=50000, format="%d")
-            inputs['organic_base'] = st.number_input(
-                "🌱 自然流入獲得数（件/月）", value=tmpl['organic_base'], step=5, format="%d")
-        with col3:
-            inputs['organic_growth'] = st.slider(
-                "📈 自然流入成長率（%/月）", 0.0, 20.0, float(tmpl['organic_growth']), 0.5)
-            inputs['churn_rate'] = st.slider(
-                "📉 月間解約率（%）", 0.0, 30.0, float(tmpl['churn_rate']), 0.5)
-
-    # Step 3: Cost Design
-    elif current_step == 3:
-        st.markdown("### Step 3: コスト設計")
-        st.caption("変動費と固定費を設定してください")
-        col1, col2 = st.columns(2)
-        with col1:
-            st.markdown("**📦 変動費（1件あたり / 売上比率）**")
-            inputs['cogs'] = st.number_input(
-                "仕入原価/製造原価（1件あたり）", value=tmpl['cogs'], step=100, format="%d")
-            inputs['shipping'] = st.number_input(
-                "配送料・梱包資材（1件あたり）", value=tmpl['shipping'], step=100, format="%d")
-            inputs['server_cost'] = st.number_input(
-                "サーバー原価（1件あたり）", value=tmpl['server_cost'], step=10, format="%d")
-            inputs['payment_rate'] = st.number_input(
-                "決済手数料率（%）", value=float(tmpl['payment_rate']), step=0.1, format="%.1f")
-            inputs['mall_rate'] = st.number_input(
-                "モール手数料率（%）", value=float(tmpl['mall_rate']), step=0.1, format="%.1f")
-        with col2:
-            st.markdown("**🏢 固定費（月額）**")
-            inputs['salary'] = st.number_input(
-                "給与合計", value=tmpl['salary'], step=100000, format="%d")
-            inputs['insurance'] = st.number_input(
-                "社会保険料", value=tmpl['insurance'], step=10000, format="%d")
-            inputs['outsource'] = st.number_input(
-                "業務委託費", value=tmpl['outsource'], step=50000, format="%d")
-            inputs['rent'] = st.number_input(
-                "地代家賃", value=tmpl['rent'], step=10000, format="%d")
-            inputs['system_fee'] = st.number_input(
-                "システム利用料", value=tmpl['system_fee'], step=10000, format="%d")
-            inputs['other_fixed'] = st.number_input(
-                "その他固定費", value=tmpl['other_fixed'], step=10000, format="%d")
-
-    # Step 4: Cash Flow
-    elif current_step == 4:
-        st.markdown("### Step 4: 資金繰り")
-        st.caption("キャッシュフローの設定を入力してください")
-        col1, col2, col3 = st.columns(3)
-        with col1:
-            inputs['initial_cash'] = st.number_input(
-                "🏦 手元現金（現在の預金残高）", value=tmpl['initial_cash'], step=1000000, format="%d")
-        with col2:
-            inputs['collection_cycle'] = st.selectbox(
-                "📥 入金サイクル", ['当月', '翌月', '翌々月'], help="売上が入金されるタイミング")
-        with col3:
-            inputs['payment_cycle'] = st.selectbox(
-                "📤 支払サイクル", ['当月', '翌月'], help="費用を支払うタイミング")
-
-    # Navigation buttons
-    st.markdown("---")
-    col1, col2, col3 = st.columns([1, 2, 1])
-    with col1:
-        if current_step > 1:
-            if st.button("← 戻る", use_container_width=True):
-                st.session_state.step = current_step - 1
-                st.rerun()
-    with col3:
-        if current_step < 4:
-            if st.button("次へ →", use_container_width=True, type="primary"):
-                st.session_state.step = current_step + 1
-                st.rerun()
+    with g5:
+        if use_churn:
+            cb = alt.Chart(df_view).encode(x=alt.X("月番号:Q",title=x_title))
+            st.altair_chart((cb.mark_bar(color="#BBF7D0",opacity=0.7).encode(y="新規獲得:Q")+
+                             cb.mark_line(color="#2196F3",strokeWidth=2.5).encode(y="アクティブ顧客数:Q")).interactive(),use_container_width=True)
         else:
-            st.markdown("✅ **全ステップ完了**")
+            st.info("解約率をONにすると顧客推移グラフが表示されます")
 
-    # Store inputs for calculations
-    # Merge current step inputs with template defaults for other steps
-    all_inputs = {'industry': industry}
-    for key in ['unit_price', 'ad_budget', 'cpa', 'organic_base', 'organic_growth',
-                'churn_rate', 'cogs', 'shipping', 'server_cost', 'payment_rate',
-                'mall_rate', 'salary', 'insurance', 'outsource', 'rent',
-                'system_fee', 'other_fixed', 'initial_investment', 'initial_cash',
-                'target_profit_rate', 'collection_cycle', 'payment_cycle']:
-        if key in inputs:
-            all_inputs[key] = inputs[key]
+    with g6:
+        st.dataframe(df_view,use_container_width=True)
 
-    params = get_params_from_inputs(all_inputs)
-
-    # ---- SIMULATION RESULTS (always shown) ----
-    st.markdown("---")
-
-    # Calculate all scenarios
-    pl_base = calculate_pl(params, months, 'base')
-    pl_opt = calculate_pl(params, months, 'optimistic')
-    pl_pes = calculate_pl(params, months, 'pessimistic')
-    cf_base = calculate_cashflow(pl_base, params)
-
-    # KPIs
-    kpis = calculate_kpis(pl_base, cf_base, params)
-    render_kpi_dashboard(kpis, params)
-
-    st.markdown("")
-
-    # Improvements
-    render_improvements(pl_base, params, kpis)
-
-    st.markdown("")
-
-    # Charts
-    render_charts(pl_base, pl_opt, pl_pes, cf_base)
-
-    # Export
-    render_export(pl_base, cf_base)
+    # ─── エクスポート ───
+    st.markdown('<div class="section-title">データエクスポート</div>', unsafe_allow_html=True)
+    ec1, ec2, ec3 = st.columns(3)
+    with ec1:
+        st.download_button("CSV ダウンロード", df.to_csv(index=False).encode("utf-8-sig"),
+                           "simulation.csv", "text/csv", use_container_width=True)
+    with ec2:
+        buf = io.BytesIO()
+        with pd.ExcelWriter(buf, engine="openpyxl") as w: df.to_excel(w, index=False, sheet_name="PL")
+        st.download_button("Excel ダウンロード", buf.getvalue(), "simulation.xlsx",
+                           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", use_container_width=True)
+    with ec3:
+        st.button("PDF レポート（Phase 2）", disabled=True, use_container_width=True)
 
 
-# ============================================================
-# TAB 2: AI ADVISOR (MOCK)
-# ============================================================
-def ai_advisor_tab():
+# ═══════════════════════════════════════════════
+# TAB 2 — AI アドバイザー（UI モック）
+# ═══════════════════════════════════════════════
+with tab_ai:
     st.markdown("""
-    <div style="text-align:center; padding: 20px 0;">
-        <span style="font-size:48px;">🤖</span>
-        <h2 style="color:#f1f5f9; margin-top:12px;">AIアドバイザー</h2>
-        <p style="color:#94a3b8;">AIが事業計画を分析し、改善ポイントをアドバイスします</p>
+    <div class="cs-banner">
+      ⚡ <strong>Coming Soon — Phase 2</strong>  このタブは機能イメージです。ヒアリング用プレビューとしてご確認ください。
     </div>
     """, unsafe_allow_html=True)
 
-    # Sample AI analysis comments
+    st.markdown("#### AI アドバイザー")
+    st.caption("あなたの事業計画をリアルタイムで分析し、具体的な改善提案を自動生成します。")
+
+    # AI分析コメント（サンプル）
     st.markdown("""
-    <div class="chat-bubble chat-bubble-ai">
-        <div class="chat-label">🤖 AI分析コメント</div>
-        <strong>📊 事業計画の総合評価</strong><br><br>
-        この事業計画にはいくつかの強みと改善ポイントがあります。<br><br>
-        <strong>✅ 強み:</strong><br>
-        • 顧客獲得の多角化（広告＋自然流入）が好ましい構成です<br>
-        • 固定費構造が業界水準と比較して適正範囲にあります<br><br>
-        <strong>⚠️ 注意点:</strong><br>
-        • 解約率が業界平均より高い傾向にあります。リテンション施策の強化を推奨します<br>
-        • CPA（顧客獲得コスト）の最適化余地があります。LPの改善やターゲティング精度向上を検討してください<br>
-        • 損益分岐点到達までの期間中、十分なランウェイを確保することが重要です<br><br>
-        <strong>💡 推奨アクション:</strong><br>
-        1. オンボーディング改善による初月解約率の低減<br>
-        2. リファラルプログラム導入で有機的な成長を加速<br>
-        3. 変動費率の見直しによるマージン改善
+    <div style="max-width:680px; margin-top:8px;">
+      <div class="ai-bubble">
+        <div class="ai-label">Biz Maker AI · 分析結果</div>
+        入力された事業計画を分析しました。以下が主な所見です。<br><br>
+        <strong>1. キャッシュフロー警告</strong><br>
+        現在の入金サイクルと支払サイクルのズルにより、4〜6ヶ月目にキャッシュがタイトになる可能性があります。
+        運転資金として�300〜500万円の予備を確保することを推奨します。<br><br>
+        <strong>2. LTV / CAC 比率</strong><br>
+        現在の比率は 2.4x で、業界健全ラインの 3.0x を下回っています。
+        解約率を 1〜2% 改善するだけで比率が 3.6x まで改善し、収益性が大幅に向上します。<br><br>
+        <strong>3. 季節変動リスク</strong><br>
+        SaaS業種の場合、7〜8月に売上が約 5% 䋎下する傾向があります。
+        この時期に合わせた年次契約プランの提供を検討してみてください。
+      </div>
     </div>
     """, unsafe_allow_html=True)
 
-    st.markdown("""
-    <div class="chat-bubble chat-bubble-ai">
-        <div class="chat-label">🤖 リスク分析</div>
-        <strong>🔴 高リスク要因</strong><br><br>
-        • <strong>キャッシュフロー:</strong> 入金サイクルと支払サイクルのギャップに注意。運転資金の確保が重要です<br>
-        • <strong>季節変動:</strong> 売上の季節変動により、低需要期にキャッシュ不足になるリスクがあります<br><br>
-        <strong>🟡 中リスク要因</strong><br>
-        • 広告費依存度が高い場合、CPAの上昇が直接利益を圧迫します<br>
-        • 競合参入時の価格競争リスクに備えた差別化戦略が必要です
-    </div>
-    """, unsafe_allow_html=True)
+    st.markdown("<br>", unsafe_allow_html=True)
 
-    # FAQ Quick Access
-    st.markdown("#### ❓ よくある質問")
-    faq_items = [
-        "この事業計画で資金調達は可能ですか？",
-        "利益率を改善するための具体的な施策は？",
-        "競合との差別化ポイントをどう設計すべき？",
+    # ユーザー入力エリア（モック）
+    st.markdown("**AI に質問する**")
+    col_q, col_send = st.columns([6, 1])
+    with col_q:
+        user_q = st.text_input("", placeholder="例: 解約率を改善するための具体的な施策を教えて", label_visibility="collapsed")
+    with col_send:
+        st.markdown("<br>", unsafe_allow_html=True)
+        if st.button("送信", use_container_width=True):
+            st.info("Phase 2 では Claude API を接続し、リアルタイムで回答します。")
+
+    # よくある質問
+    st.markdown('<div class="section-title">よくある質問</div>', unsafe_allow_html=True)
+    qa_cols = st.columns(3)
+    questions = [
+        ("解約率の改善策", "カスタマーサクセスの強化とオンボーディング改善が最も効果的です。"),
+        ("資金調達のタイミング", "ランウェイが6ヶ月を下回る前に調達活動を始めることを推奨します。"),
+        ("CPA を下げる方法", "SEO強化による自然流入の増加と、リターゲティング広告の最適化が有効です。"),
     ]
-    for faq in faq_items:
-        st.markdown(f'<div class="faq-card">💬 {faq}</div>', unsafe_allow_html=True)
+    for col, (q, a) in zip(qa_cols, questions):
+        with col:
+            with st.expander(q):
+                st.markdown(f"<div style='font-size:0.83rem;color:#374151;line-height:1.6;'>{a}<br><br><em style='color:#9CA3AF;'>Phase 2 では AIが事業計画データを参照した上で回答します。</em></div>", unsafe_allow_html=True)
 
-    # Chat input
-    st.markdown("#### 💬 AIに質問する")
-    user_q = st.text_input("質問を入力してください", placeholder="例：この事業計画のリスクは何ですか？",
-                           key="ai_question")
-    if st.button("📤 送信", key="ai_send", use_container_width=True, type="primary"):
-        st.markdown("""
-        <div class="phase2-modal">
-            <h3>🚀 Phase 2 で実装予定</h3>
-            <p>AI チャット機能は Phase 2 で本格実装されます。<br>
-            GPT-4 / Claude 等のLLMと連携し、あなたの事業計画に基づいた<br>
-            パーソナライズされたアドバイスを提供します。</p>
+    # 追加の会話例
+    st.markdown('<div class="section-title">会話例プレビュー</div>', unsafe_allow_html=True)
+    st.markdown("""
+    <div class="chat-wrap" style="background:#F8FAFC;border-radius:12px;padding:16px;border:1px solid #E8ECF0;">
+      <div style="float:right;clear:both;">
+        <div class="user-bubble">解約率を下げるにはどうすればいいですか？</div>
+      </div>
+      <div style="clear:both; margin-top:8px;">
+        <div class="ai-bubble" style="max-width:90%;">
+          <div class="ai-label">Biz Maker AI</div>
+          解約率改善には主に3つのアプローチが効果的です：<br>
+          ① オンボーディングの強化（最初の30日が鍵）<br>
+          ② プロダクト内での価値提供の可視化（ダッシュボード等）<br>
+          ③ ヘルススコアによる早期チャーン予測と介入<br><br>
+          御社の現在の解約率 3% を 2% に改善した場合、LTV が 33% 向上し、36ヶ月後の累積利益は約 800万円改善します。
         </div>
-        """, unsafe_allow_html=True)
-
-
-# ============================================================
-# TAB 3: EXPERT MATCHING (MOCK)
-# ============================================================
-def expert_matching_tab():
-    st.markdown("""
-    <div style="text-align:center; padding: 20px 0;">
-        <span style="font-size:48px;">👨‍💼</span>
-        <h2 style="color:#f1f5f9; margin-top:12px;">専門家に相談</h2>
-        <p style="color:#94a3b8;">あなたの事業計画に合った専門家をAIがマッチングします</p>
+      </div>
     </div>
     """, unsafe_allow_html=True)
 
-    # Filters
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        st.selectbox("🔍 専門分野", ["すべて", "事業戦略", "ファイナンス", "マーケティング", "テクノロジー"],
-                     key="expert_field")
-    with col2:
-        st.selectbox("💰 料金帯", ["すべて", "〜¥10,000/時", "¥10,000〜30,000/時", "¥30,000〜/時"],
-                     key="expert_price")
-    with col3:
-        st.selectbox("⭐ 評価", ["すべて", "4.5以上", "4.0以上", "3.5以上"],
-                     key="expert_rating")
 
-    # Consultant cards
-    consultants = [
-        {
-            'avatar': '👨‍💼',
-            'name': '田中 誠一',
-            'specialty': '事業戦略 / SaaS / スタートアップ',
-            'bio': '元McKinseyパートナー。SaaS企業の戦略策定・資金調達支援で15年以上の実績。累計50社以上の事業計画をレビュー。',
-            'rating': '⭐⭐⭐⭐⭐',
-            'rating_num': '4.9',
-            'reviews': '128',
-            'price': '¥25,000/時',
-            'tags': ['SaaS戦略', '資金調達', 'IPO準備', 'PMF検証'],
-            'match': '98%',
-        },
-        {
-            'avatar': '👩‍💼',
-            'name': '佐藤 美咲',
-            'specialty': 'ファイナンス / 収支計画 / M&A',
-            'bio': '公認会計士・MBA。Big4出身。スタートアップから上場企業まで幅広い財務アドバイザリー経験。事業計画の数値精度に定評あり。',
-            'rating': '⭐⭐⭐⭐⭐',
-            'rating_num': '4.8',
-            'reviews': '95',
-            'price': '¥20,000/時',
-            'tags': ['財務モデリング', 'DD対応', '予算管理', 'KPI設計'],
-            'match': '92%',
-        },
-        {
-            'avatar': '👨‍💻',
-            'name': '鈴木 健太',
-            'specialty': 'マーケティング / グロースハック / EC',
-            'bio': '元Google マーケティング責任者。EC・D2C企業のグロース支援を専門に、CPA最適化や顧客LTV向上の実績多数。',
-            'rating': '⭐⭐⭐⭐',
-            'rating_num': '4.7',
-            'reviews': '76',
-            'price': '¥15,000/時',
-            'tags': ['CPA最適化', 'LTV改善', 'SNSマーケ', 'ブランド構築'],
-            'match': '87%',
+# ═══════════════════════════════════════════════
+# TAB 3 — 専門家に相談（UI モック）
+# ═══════════════════════════════════════════════
+with tab_cons:
+    st.markdown("""
+    <div class="cs-banner">
+      ⚡ <strong>Coming Soon — Phase 2</strong>  このタブは機能イメージです。ヒアリング用プレビューとしてご確認ください。
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.markdown("#### 専門家マッチング")
+    st.caption("うなたの事業フェーズと課題に合った専門家を見つけて、直接相談できます。")
+
+    # フィルター
+    fc1, fc2, fc3, fc4 = st.columns(4)
+    with fc1:
+        st.selectbox("専門分野", ["すべて","財務・会計","マーケティング","法務","IT・開発","人事・組織"])
+    with fc2:
+        st.selectbox("料金帯", ["すべて","〜5,000円/30分","5,000〜10,000円","10,000円〜"])
+    with fc3:
+        st.selectbox("評価", ["すべて","★ 4.5以上","9★ 4.0��(�t�(����ݥѠ�����(���������й͕���щ�ࠋ�����s�����<���l��g�������
+��ώ��
+��̈������v�����nĉt�((�����й��ɭ��ݸ�������((�������
+ώώ
+׎��
+��ώ#�
+���$(��������ձх��̀�l(���������(����������������ѥ��̈耉QP��(������������������耋�RÒⴃ����8��(�������������������耋�ʇ�.g���k�� ��(���������������͌�耋����7��k��#�����
+�
+���#�
+��_�����G����S���/�����#�R[��k�
+H���Þ����+�R��>ӎ�	����˖�ꯎ	M��O�O�
+�7�
+���ʇ�.g������⢷��#�3���Z���(�������������Ʌѥ���耈и䈰(�������������ɕ٥��̈����(��������������ɥ���耋
+���������Ö"��(�������������������耋��������/�����#�R���{����(�������������х�̈�l��ʇ�.g������������G��W�������M��L�t�(����������(���������(����������������ѥ��̈耉!,��(������������������耋�"Ӛr��"��V�@��(�������������������耋�:{��
+ǎ�
+��ώ
+���(���������������͌�耋�������%��M��O���
+Î���
+�{��
+�ѣ��ングを専門とし、CPA改善・LTV㔑上の実績多数。コンをTEOは���Paid Socialまで幅遫く�����s���(�������������Ʌѥ���耈и���(�������������ɕ٥��̈��а(��������������ɥ���耋
+�����������Ö"��(�������������������耉AO�VÎ��������k�V���(�������������х�̈�l��
+Î���
+䈰��M<�������F+�/�R��t�(����������(���������(����������������ѥ��̈耉%d��(������������������耋��ǞRÀ�*҃��8��(�������������������耋��W�.d��(���������������͌�耋����ߖ�ˎ�
+�
+���#�
+���_����W�.g���"���#�"��R��������_���
+��C�
+ߎ�w���
+ߎ�G�Z�n��s�&C��'�/�%%A?��[�
+g������3���Ư�������s��"{��x�Ö"���Zg���(�������������Ʌѥ���耈и؈�(�������������ɕ٥��̈��ܰ(��������������ɥ���耋
+��Ȃ000 / 30分",
+            "badge": "初回無料相談あり",
+            "tags": ["契約書", "IPO", "規約作成"],
         },
     ]
 
-    for c in consultants:
+    for cons in consultants:
         st.markdown(f"""
         <div class="consultant-card">
-            <div style="display:flex; justify-content:space-between; align-items:flex-start;">
-                <div style="display:flex; gap:16px; align-items:flex-start;">
-                    <div style="font-size:48px;">{c['avatar']}</div>
-                    <div>
-                        <div class="consultant-name">{c['name']}</div>
-                        <div class="consultant-specialty">{c['specialty']}</div>
-                        <div class="consultant-bio">{c['bio']}</div>
-                        <div style="margin-top:8px;">
-                            {''.join(f'<span class="tag">{t}</span>' for t in c['tags'])}
-                        </div>
-                    </div>
-                </div>
-                <div style="text-align:right; min-width:120px;">
-                    <div style="background:rgba(102,126,234,0.2); color:#667eea; padding:4px 12px; border-radius:50px; font-size:13px; font-weight:700; margin-bottom:8px;">
-                        マッチ度 {c['match']}
-                    </div>
-                    <div class="rating-stars">{c['rating']} <span style="color:#94a3b8; font-size:13px;">{c['rating_num']} ({c['reviews']}件)</span></div>
-                    <div class="price-tag" style="margin-top:8px;">{c['price']}</div>
-                </div>
+          <div style="display:flex; gap:16px; align-items:flex-start;">
+            <div style="width:52px;height:52px;border-radius:50%;background:linear-gradient(135deg,#667EEA,#764BA2);
+              display:flex;align-items:center;justify-content:center;color:white;font-weight:700;font-size:1.1rem;flex-shrink:0;">
+              {cons['initials']}
             </div>
+            <div style="flex:1;">
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+                <span class="cons-name">{cons['name']}</span>
+                <span class="cons-field">{cons['field']}</span>
+                <span class="cons-badge">{cons['badge']}</span>
+              </div>
+              <div class="cons-desc">{cons['desc']}</div>
+              <div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;">
+                <div class="cons-meta">★ {cons['rating']}  ({cons['reviews']} 件のレビュー)</div>
+                <div class="cons-meta" style="font-weight:600;color:#1A1A2E;">{cons['price']}</div>
+                <div>{''.join(f'<span class="tag">{t}</span>' for t in cons['tags'])}</div>
+              </div>
+            </div>
+          </div>
         </div>
         """, unsafe_allow_html=True)
-
-        if st.button(f"📅 {c['name']}に相談を予約する", key=f"book_{c['name']}", use_container_width=True):
-            st.markdown("""
-            <div class="phase2-modal">
-                <h3>🚀 Phase 2 で実装予定</h3>
-                <p>予約・マッチング機能は Phase 2 で本格実装されます。<br>
-                事業計画の内容に基づいてAIが最適な専門家をマッチングし、<br>
-                オンラインで相談できるようになります。</p>
-            </div>
-            """, unsafe_allow_html=True)
+        if st.button(f"相談を予約する — {cons['name']}", key=f"book_{cons['name']}"):
+            st.info("Phase 2 では専門家のカレンダーと連携して直接予約できます。")
 
 
-# ============================================================
-# TAB 4: COMMUNITY (MOCK)
-# ============================================================
-def community_tab():
+# ═══════════════════════════════════════════════
+# TAB 4 — コミュニティ（UI モック）
+# ═══════════════════════════════════════════════
+with tab_sns:
     st.markdown("""
-    <div style="text-align:center; padding: 20px 0;">
-        <span style="font-size:48px;">💬</span>
-        <h2 style="color:#f1f5f9; margin-top:12px;">コミュニティ</h2>
-        <p style="color:#94a3b8;">他の起業家と繋がり、フィードバックを交換しましょう</p>
+    <div class="cs-banner">
+      ⚡ <strong>Coming Soon — Phase 2</strong>  このタブは機能イメージです。ヒアリング用プレビューとしてご確認ください。
     </div>
     """, unsafe_allow_html=True)
 
-    # New post form
-    with st.expander("✍️ 新規投稿を作成", expanded=False):
-        st.text_area("投稿内容", placeholder="事業計画に関する質問や気づきを共有しましょう...",
-                     key="new_post")
-        if st.button("📤 投稿する", key="post_submit", type="primary"):
-            st.markdown("""
-            <div class="phase2-modal">
-                <h3>🚀 Phase 2 で実装予定</h3>
-                <p>投稿機能は Phase 2 で本格実装されます。</p>
-            </div>
-            """, unsafe_allow_html=True)
+    st.markdown("#### コミュニティ")
+    st.caption("同じフェーズの起業家・経営者と繋がり、事業計画のフィードバックを交換しましょう。")
 
-    # Sample posts
+    # 新規投稿フォーム
+    with st.expander("投稿を作成する", expanded=False):
+        post_txt = st.text_area("内容", placeholder="事業計画につうて相談したあこと、学んだことをシェアしましょう…", height=100)
+        tag_opts = st.multiselect("タグ", ["#SaaS","#EC","#飲食","#コンサル","#資金調達","#マーケ","#解約率改善","#初期顧客獲得"])
+        if st.button("投稿する", key="post_btn"):
+            st.info("Phase 2 で実装予定です。")
+
+    st.markdown("---")
+
+    # 投稿カード
     posts = [
         {
-            'avatar': '🧑‍💻',
-            'author': '山田 太郎',
-            'industry': 'SaaS / スタートアップ',
-            'time': '2時間前',
-            'content': 'BizPlanで事業計画を作成してみました。損益分岐点が18ヶ月と出たのですが、SaaS事業としてはこの数字はどうでしょうか？チャーンレートの設定が甘い気がしています。経験者の方、アドバイスいただけると嬉しいです。',
-            'likes': 24,
-            'comments': 8,
+            "initials": "SM",
+            "name": "佐藤 美咲",
+            "sub": "SaaS · 創業2年目",
+            "content": "解約率を 8% → 2.8% に改善できました🎉\n施策は「オンボーディングフロー」の抜本的な見直し。特に初回ログインから7日間のメール自動化が効きました。同じ課題を抱えている方、詳細をシェアします。",
+            "tags": ["#SaaS", "#解約率改善"],
+            "likes": 38,
+            "comments": 14,
+            "time": "2時間前",
         },
         {
-            'avatar': '👩‍🔬',
-            'author': '高橋 花子',
-            'industry': 'ヘルスケア / D2C',
-            'time': '5時間前',
-            'content': '健康食品のD2C事業を計画中です。変動費率が思ったより高くて、限界利益率が40%を切ってしまいます。原価を下げるか単価を上げるか悩んでいます。同じ業界の方、どのくらいの利益率を目指していますか？',
-            'likes': 18,
-            'comments': 12,
+            "initials": "KT",
+            "name": "高橋 健太",
+            "sub": "飲食店 · 2店舗運営",
+            "content": "このシミュレーターでL2月の季節変動を入れてシミュレーションしてみせら、固定費の比率が高すぎることに気づきましせ。業務委託の比率を見直して月30万円のコスト改善ができそうです。",
+            "tags": ["#飲食", "#固定費削減"],
+            "likes": 22,
+            "comments": 9,
+            "time": "5時間前",
         },
         {
-            'avatar': '👨‍🍳',
-            'author': '中村 健二',
-            'industry': '飲食 / フランチャイズ',
-            'time': '1日前',
-            'content': '飲食店テンプレートを使って3店舗展開のシミュレーションをしました。2店舗目以降は固定費の共有効果で利益率が改善することがわかりました。実際にFC展開されている方、初期投資の回収期間はどのくらいでしたか？',
-            'likes': 31,
-            'comments': 15,
+            "initials": "RW",
+            "name": "渡辺 翔",
+            "sub": "コンサルティング · 独立1年目",
+            "content": "LTV/CAC が 2.1x で悩んでいます。コンサルビジネスでCACを下げた方法を教えてください。今は紹介プログラムの導入を検討中です。",
+            "tags": ["#コンサル", "#LTV", "#CAC"],
+            "likes": 45,
+            "comments": 21,
+            "time": "1日前",
         },
     ]
 
-    for p in posts:
+    for post in posts:
+        content_html = post["content"].replace("\n", "<br>")
+        tags_html = " ".join(f'<span class="tag">{t}</span>' for t in post["tags"])
         st.markdown(f"""
         <div class="post-card">
-            <div class="post-header">
-                <div class="post-avatar">{p['avatar']}</div>
-                <div>
-                    <div class="post-author">{p['author']}</div>
-                    <div class="post-meta">{p['industry']} · {p['time']}</div>
-                </div>
+          <div class="post-header">
+            <div class="post-avatar">{post['initials']}</div>
+            <div class="post-meta">
+              <div class="name">{post['name']}</div>
+              <div class="sub">{post['sub']} · {post['time']}</div>
             </div>
-            <div class="post-content">{p['content']}</div>
-            <div class="post-actions">
-                <div class="post-action">❤️ {p['likes']}</div>
-                <div class="post-action">💬 {p['comments']}</div>
-                <div class="post-action">🔖 保存</div>
-            </div>
+          </div>
+          <div class="post-content">{content_html}</div>
+          <div style="margin-top:8px;">{tags_html}</div>
+          <div class="post-actions">
+            <span class="post-action">👍 {post['likes']}</span>
+            <span class="post-action">💬 {post['comments']} コメント</span>
+            <span class="post-action">🔖 保存</span>
+            <span class="post-action">↗ シェア</span>
+          </div>
         </div>
         """, unsafe_allow_html=True)
+        if st.button(f"コメントする — {post['name']}", key=f"cmt_{post['name']}", type="secondary"):
+            st.info("Phase 2 で実装予定です。")
 
-    # Interaction buttons (functional mock)
-    col1, col2, col3 = st.columns(3)
-    with col1:
-        if st.button("❤️ いいね", key="like_btn", use_container_width=True):
-            st.toast("Phase 2 で実装予定です 🚀")
-    with col2:
-        if st.button("💬 コメント", key="comment_btn", use_container_width=True):
-            st.toast("Phase 2 で実装予定です 🚀")
-    with col3:
-        if st.button("🔖 保存", key="save_btn", use_container_width=True):
-            st.toast("Phase 2 で実装予定です 🚀")
-
-
-# ============================================================
-# MAIN
-# ============================================================
-def main():
-    render_header()
-
-    tab1, tab2, tab3, tab4 = st.tabs([
-        "📊 事業計画",
-        "🤖 AIアドバイザー",
-        "👨‍💼 専門家に相談",
-        "💬 コミュニティ",
-    ])
-
-    with tab1:
-        business_plan_tab()
-    with tab2:
-        ai_advisor_tab()
-    with tab3:
-        expert_matching_tab()
-    with tab4:
-        community_tab()
-
-
-if __name__ == "__main__":
-    main()
+# ─── フッター ───
+st.markdown("""
+<div style="margin-top:3rem;padding-top:1rem;border-top:1px solid #E8ECF0;text-align:center;color:#9CA3AF;font-size:0.75rem;">
+  Biz Maker — ビジネス共創プラットフォーム v3.1 &nbsp;|&nbsp; Phase 1 Preview &nbsp;|&nbsp; Powered by Streamlit
+</div>
+""", unsafe_allow_html=True)
